@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
@@ -57,6 +58,16 @@ class RedmineIssue extends Model
     public function statusChanges(): HasMany
     {
         return $this->hasMany(RedmineStatusChange::class, 'issue_id');
+    }
+
+    /**
+     * The active 重點追蹤 row for this issue, if Kenneth is following it.
+     *
+     * @return HasOne<TrackedIssue, $this>
+     */
+    public function activeTracking(): HasOne
+    {
+        return $this->hasOne(TrackedIssue::class, 'issue_id')->whereNull('stopped_at');
     }
 
     /**

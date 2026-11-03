@@ -62,6 +62,12 @@ class FakeRedmine
             default => null,
         };
 
+        if (preg_match('#/issues/(\d+)\.json$#', $path, $match)) {
+            $issue = collect($this->issues)->firstWhere('id', (int) $match[1]);
+
+            return $issue === null ? Http::response(['errors' => ['Not found']], 404) : Http::response(['issue' => $issue]);
+        }
+
         if (str_ends_with($path, '/issue_statuses.json')) {
             return Http::response(['issue_statuses' => $this->issueStatuses]);
         }

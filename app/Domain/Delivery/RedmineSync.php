@@ -115,6 +115,30 @@ class RedmineSync
     }
 
     /**
+     * Fetch and mirror one issue right away (e.g. just tracked, not yet picked up by the hourly sync). Records no
+     * SyncRun; returns false when Redmine is unreachable or has no such issue (logged, never thrown).
+     */
+    public function syncIssue(int $id): bool
+    {
+        try {
+            $payload = $this->client->get("issues/{$id}.json")['issue'] ?? null;
+
+            if (! is_array($payload)) {
+                return false;
+            }
+
+            $stats = ['created' => 0, 'updated' => 0, 'restored' => 0, 'status_changes' => 0];
+            $this->upsertIssues(collect([$payload]), now()->startOfSecond(), $stats);
+
+            return true;
+        } catch (Throwable $exception) {
+            Log::warning('Redmine single-issue sync failed.', ['issue_id' => $id, 'error' => $exception->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /**
      * @param  Closure(array<string, mixed>&, Carbon): void  $work
      */
     private function record(SyncJob $job, Closure $work): SyncRun

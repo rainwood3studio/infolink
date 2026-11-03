@@ -13,6 +13,7 @@ use App\Domain\Alerts\Rules\ReceivableDueRule;
 use App\Domain\Alerts\Rules\ReceivableOverdueRule;
 use App\Domain\Alerts\Rules\ServerDiskRule;
 use App\Domain\Alerts\Rules\SyncFailedRule;
+use App\Domain\Alerts\Rules\TrackedIssueRule;
 use App\Domain\Alerts\Rules\VatReserveRule;
 use App\Enums\Category;
 use App\Enums\InsightSeverity;
@@ -199,6 +200,20 @@ class AlertRuleSeeder extends Seeder
                 'category' => Category::Sales,
                 'title_template' => '{label}{reason}',
                 'fingerprint_template' => 'deal-stale:{id}',
+            ],
+            [
+                'key' => 'tracked-issue',
+                'name' => '重點追蹤議題',
+                'description' => '「重點追蹤」裡的議題：關閉時一則 tracked-issue-done:<議題>（停止追蹤後解除）；未關閉但超過期望完成日（沒填就用 Redmine 預計完成日），或停在同一狀態門檻天數以上，一則 tracked-issue:<議題>。都會推 LINE。',
+                'query_class' => TrackedIssueRule::class,
+                'operator' => '>=',
+                'threshold' => 7,
+                'severity' => InsightSeverity::Warning,
+                'category' => Category::Delivery,
+                'title_template' => '{title}',
+                'fingerprint_template' => 'tracked-issue:{id}',
+                // Kenneth asked to be told when a tracked issue is done or stuck, so it reaches the phone.
+                'notify_channels' => ['database', 'line'],
             ],
             [
                 'key' => 'maintenance-renewal',

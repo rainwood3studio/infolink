@@ -2,7 +2,9 @@
 
 namespace App\Filament\Resources\RedmineIssues\Tables;
 
+use App\Filament\Resources\TrackedIssues\Actions\TrackedIssueActions;
 use App\Models\RedmineIssue;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -14,6 +16,7 @@ class RedmineIssuesTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('activeTracking'))
             ->columns([
                 TextColumn::make('id')
                     ->label('#')
@@ -45,6 +48,8 @@ class RedmineIssuesTable
                     ->sortable(),
                 TextColumn::make('subject')
                     ->label('主旨')
+                    ->icon(fn (RedmineIssue $record): ?Heroicon => $record->activeTracking !== null ? Heroicon::Flag : null)
+                    ->iconColor('warning')
                     ->searchable()
                     ->wrap(),
                 TextColumn::make('updated_on')
@@ -97,6 +102,12 @@ class RedmineIssuesTable
                     ->label('驗證中（非文豪）')
                     ->toggle()
                     ->query(fn (Builder $query): Builder => self::verifyingOthers($query)),
+            ])
+            ->recordActions([
+                TrackedIssueActions::trackIssue(),
+            ])
+            ->toolbarActions([
+                TrackedIssueActions::trackIssues(),
             ])
             ->recordUrl(fn (RedmineIssue $record): string => $record->url(), shouldOpenInNewTab: true);
     }
