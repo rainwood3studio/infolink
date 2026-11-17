@@ -58,13 +58,13 @@ class SsmGateway
     /**
      * Every SSM managed node in the account/region, with its EC2 Name tag and type when it is an EC2 instance.
      *
-     * @return list<array{instance_id:string, computer_name:?string, platform:?string, platform_name:?string, ping_status:?string, name:?string, instance_type:?string}>
+     * @return list<array{instance_id:string, computer_name:?string, platform:?string, platform_name:?string, ping_status:?string, name:?string, instance_type:?string, state:?string}>
      */
     public function instances(string $account, string $region): array
     {
         $nodes = [];
 
-        foreach ($this->ssm($account, $region)->getPaginator('DescribeInstanceInformation') as $page) {
+        foreach ($this->client(SsmClient::class, $account, $region)->getPaginator('DescribeInstanceInformation') as $page) {
             foreach ($page['InstanceInformationList'] ?? [] as $info) {
                 $nodes[$info['InstanceId']] = [
                     'instance_id' => $info['InstanceId'],
@@ -74,6 +74,7 @@ class SsmGateway
                     'ping_status' => $info['PingStatus'] ?? null,
                     'name' => null,
                     'instance_type' => null,
+                    'state' => null,
                 ];
             }
         }
@@ -81,13 +82,14 @@ class SsmGateway
         $ec2Ids = array_values(array_filter(array_keys($nodes), fn (string $id): bool => str_starts_with($id, 'i-')));
 
         foreach (array_chunk($ec2Ids, 100) as $chunk) {
-            $result = $this->ec2($account, $region)->describeInstances(['InstanceIds' => $chunk]);
+            $result = $this->client(Ec2Client::class, $account, $region)->describeInstances(['InstanceIds' => $chunk]);
 
             foreach ($result['Reservations'] ?? [] as $reservation) {
                 foreach ($reservation['Instances'] ?? [] as $instance) {
                     $name = collect($instance['Tags'] ?? [])->firstWhere('Key', 'Name')['Value'] ?? null;
                     $nodes[$instance['InstanceId']]['name'] = $name;
                     $nodes[$instance['InstanceId']]['instance_type'] = $instance['InstanceType'] ?? null;
+                    $nodes[$instance['InstanceId']]['state'] = $instance['State']['Name'] ?? null;
                 }
             }
         }
@@ -105,19 +107,33 @@ class SsmGateway
     public function runDiskCommand(string $account, string $region, string $platform, array $instanceIds): array
     {
         $spec = self::DISK_COMMANDS[$platform] ?? throw new RuntimeException("Unsupported platform {$platform}");
-        $client = $this->ssm($account, $region);
+
+        return $this->runScript($account, $region, $spec['document'], $spec['command'], $instanceIds, 'infolink: disk usage (read-only)', 30, self::COMMAND_WAIT_SECONDS);
+    }
+
+    /**
+     * Run a script on the given nodes via Run Command and wait for the results. Output is read with
+     * GetCommandInvocation (one call per finished instance) because ListCommandInvocations truncates it.
+     * Nodes that have not finished within `$waitSeconds` come back as `Pending`.
+     *
+     * @param  list<string>  $instanceIds
+     * @return array<string, array{status:string, output:string, error:string}> keyed by instance id
+     */
+    public function runScript(string $account, string $region, string $document, string $script, array $instanceIds, string $comment, int $executionTimeout = 60, int $waitSeconds = 120): array
+    {
+        $client = $this->client(SsmClient::class, $account, $region);
         $results = [];
 
         foreach (array_chunk($instanceIds, self::MAX_TARGETS_PER_COMMAND) as $chunk) {
             $commandId = $client->sendCommand([
-                'DocumentName' => $spec['document'],
+                'DocumentName' => $document,
                 'InstanceIds' => $chunk,
-                'Comment' => 'infolink: disk usage (read-only)',
-                'TimeoutSeconds' => 60,
-                'Parameters' => ['commands' => [$spec['command']], 'executionTimeout' => ['30']],
+                'Comment' => $comment,
+                'TimeoutSeconds' => 120,
+                'Parameters' => ['commands' => [$script], 'executionTimeout' => [(string) $executionTimeout]],
             ])['Command']['CommandId'];
 
-            $results += $this->awaitInvocations($client, $commandId, $chunk);
+            $results += $this->awaitInvocations($client, $commandId, $chunk, $waitSeconds);
         }
 
         return $results;
@@ -127,42 +143,58 @@ class SsmGateway
      * @param  list<string>  $instanceIds
      * @return array<string, array{status:string, output:string, error:string}>
      */
-    private function awaitInvocations(SsmClient $client, string $commandId, array $instanceIds): array
+    private function awaitInvocations(SsmClient $client, string $commandId, array $instanceIds, int $waitSeconds): array
     {
-        $deadline = Carbon::now()->addSeconds(self::COMMAND_WAIT_SECONDS);
-        $results = [];
+        $deadline = Carbon::now()->addSeconds($waitSeconds);
+        $statuses = [];
 
         do {
             Sleep::for(2)->seconds();
 
-            foreach ($client->getPaginator('ListCommandInvocations', ['CommandId' => $commandId, 'Details' => true]) as $page) {
+            foreach ($client->getPaginator('ListCommandInvocations', ['CommandId' => $commandId]) as $page) {
                 foreach ($page['CommandInvocations'] ?? [] as $invocation) {
-                    $plugin = $invocation['CommandPlugins'][0] ?? [];
-                    $results[$invocation['InstanceId']] = [
+                    $statuses[$invocation['InstanceId']] = [
                         'status' => $invocation['Status'],
-                        'output' => (string) ($plugin['Output'] ?? ''),
-                        'error' => (string) ($plugin['StatusDetails'] ?? $invocation['StatusDetails'] ?? ''),
+                        'detail' => (string) ($invocation['StatusDetails'] ?? ''),
                     ];
                 }
             }
 
-            $pending = array_filter($instanceIds, fn (string $id): bool => ! in_array($results[$id]['status'] ?? null, self::TERMINAL_STATUSES, true));
+            $pending = array_filter($instanceIds, fn (string $id): bool => ! in_array($statuses[$id]['status'] ?? null, self::TERMINAL_STATUSES, true));
         } while ($pending !== [] && Carbon::now()->lt($deadline));
 
-        foreach ($pending as $id) {
-            $results[$id] = ['status' => 'Pending', 'output' => '', 'error' => '等待逾時'];
+        $results = [];
+
+        foreach ($instanceIds as $id) {
+            $status = $statuses[$id]['status'] ?? null;
+
+            if (! in_array($status, self::TERMINAL_STATUSES, true)) {
+                $results[$id] = ['status' => 'Pending', 'output' => '', 'error' => '等待逾時'];
+            } elseif (in_array($status, ['Success', 'Failed'], true)) {
+                $invocation = $client->getCommandInvocation(['CommandId' => $commandId, 'InstanceId' => $id]);
+                $results[$id] = [
+                    'status' => $status,
+                    'output' => (string) ($invocation['StandardOutputContent'] ?? ''),
+                    'error' => (string) ($invocation['StandardErrorContent'] ?? ''),
+                ];
+            } else {
+                $results[$id] = ['status' => $status, 'output' => '', 'error' => $statuses[$id]['detail']];
+            }
         }
 
         return $results;
     }
 
-    private function ssm(string $account, string $region): SsmClient
+    /**
+     * AWS client factory; a seam so tests can inject a MockHandler.
+     *
+     * @template T of object
+     *
+     * @param  class-string<T>  $class
+     * @return T
+     */
+    protected function client(string $class, string $account, string $region): object
     {
-        return new SsmClient(['profile' => $account, 'region' => $region, 'version' => 'latest']);
-    }
-
-    private function ec2(string $account, string $region): Ec2Client
-    {
-        return new Ec2Client(['profile' => $account, 'region' => $region, 'version' => 'latest']);
+        return new $class(['profile' => $account, 'region' => $region, 'version' => 'latest']);
     }
 }
