@@ -21,7 +21,9 @@ use App\Models\RedmineIssue;
 use App\Models\RedmineStatusChange;
 use App\Models\RedmineStatusSnapshot;
 use App\Models\RedmineTimeEntry;
+use App\Models\ServerHealthCheck;
 use App\Models\SyncRun;
+use App\Models\WafDailyStat;
 
 test('every factory persists a valid record', function (string $model) {
     expect($model::factory()->create()->exists)->toBeTrue();
@@ -42,6 +44,8 @@ test('every factory persists a valid record', function (string $model) {
     GithubCommit::class,
     GithubPullRequest::class,
     GithubReview::class,
+    ServerHealthCheck::class,
+    WafDailyStat::class,
 ]);
 
 test('the taxed amount is derived from the untaxed amount and tax rate', function () {

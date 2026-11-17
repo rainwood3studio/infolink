@@ -45,6 +45,14 @@ class Server extends Model
     }
 
     /**
+     * @return HasMany<ServerHealthCheck, $this>
+     */
+    public function healthChecks(): HasMany
+    {
+        return $this->hasMany(ServerHealthCheck::class);
+    }
+
+    /**
      * The Name tag, else the host name, else the instance id.
      */
     public function label(): string

@@ -30,4 +30,42 @@ return [
         'dedupe_hours' => (int) env('INFOLINK_NOTIFY_DEDUPE_HOURS', 24),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Daily health check
+    |--------------------------------------------------------------------------
+    |
+    | Anomaly thresholds: a metric is flagged at `multiplier` x its baseline (mean of the last `baseline_runs`
+    | successful checks, skipped below `baseline_min`) and only above its floor. `collect_after` and
+    | `digest_after`/`digest_until` are app-timezone clock times; nothing is pushed after `digest_until`.
+    |
+    */
+
+    'health' => [
+        'multiplier' => 3,
+        'critical_multiplier' => 10,
+        'floors' => [
+            'journal' => 50,
+            'kernel' => 1,
+            'ssh_fail' => 200,
+            'nginx_5xx' => 100,
+            'docker_dies' => 3,
+            'waf_blocked' => 1000,
+        ],
+        'baseline_runs' => 7,
+        'baseline_min' => 3,
+        'waf_allowed_drop' => 0.3,
+        'memory_pct' => 90,
+        'reboot_notice_days' => 14,
+        'oom_critical' => 3,
+        'docker_dies' => 3,
+        'ssh_allowlist' => ['211.72.1.43/32', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
+        'retention_days' => 90,
+        'collect_after' => '06:30',
+        'digest_after' => '08:00',
+        'digest_until' => '12:00',
+        'max_attempts' => 3,
+        'blind_spots' => ['特斯拉LOG', 'Tesla QRCode引導站', 'tesla-oauth-asg', 'asg-tesla-api', 'VPN'],
+    ],
+
 ];

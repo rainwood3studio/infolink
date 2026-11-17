@@ -17,6 +17,8 @@ enum SyncJob: string implements HasColor, HasLabel
     case Rules = 'rules';
     case ServerDisks = 'server_disks';
     case GithubActivity = 'github_activity';
+    case HealthCheck = 'health_check';
+    case HealthDigest = 'health_digest';
 
     public function getLabel(): string
     {
@@ -28,6 +30,8 @@ enum SyncJob: string implements HasColor, HasLabel
             self::Rules => '規則',
             self::ServerDisks => '伺服器硬碟',
             self::GithubActivity => 'GitHub 活動',
+            self::HealthCheck => '每日巡檢',
+            self::HealthDigest => '巡檢摘要',
         };
     }
 
@@ -41,6 +45,8 @@ enum SyncJob: string implements HasColor, HasLabel
             self::Rules => 'gray',
             self::ServerDisks => 'gray',
             self::GithubActivity => 'info',
+            self::HealthCheck => 'gray',
+            self::HealthDigest => 'gray',
         };
     }
 }
