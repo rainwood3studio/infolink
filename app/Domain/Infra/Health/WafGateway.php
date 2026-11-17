@@ -9,6 +9,7 @@ use Aws\Exception\AwsException;
 use Aws\Wafv2\Wafv2Client;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 
 /**
@@ -204,11 +205,12 @@ class WafGateway
         try {
             $destinations = $client->getLoggingConfiguration(['ResourceArn' => $arn])['LoggingConfiguration']['LogDestinationConfigs'] ?? [];
         } catch (AwsException $e) {
-            if ($e->getAwsErrorCode() === 'WAFNonexistentItemException') {
-                return null;
+            if ($e->getAwsErrorCode() !== 'WAFNonexistentItemException') {
+                // Only the top-blocked lists need the log group; the daily counts still work without it.
+                Log::warning('WAF 記錄設定讀取失敗，略過封鎖排行', ['arn' => $arn, 'error' => $e->getAwsErrorCode() ?? $e->getMessage()]);
             }
 
-            throw $e;
+            return null;
         }
 
         foreach ($destinations as $destination) {

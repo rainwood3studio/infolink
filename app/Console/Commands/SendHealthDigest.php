@@ -2,11 +2,13 @@
 
 namespace App\Console\Commands;
 
+use App\Domain\Infra\Health\HealthCheckRunner;
 use App\Domain\Infra\Health\HealthDigest;
 use App\Domain\Notify\Notifier;
 use App\Enums\NotificationStatus;
 use App\Enums\SyncJob;
 use App\Enums\SyncStatus;
+use App\Models\NotificationLog;
 use App\Models\SyncRun;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Attributes\Description;
@@ -18,6 +20,12 @@ use Illuminate\Support\Facades\Log;
 #[Description('Push the daily health digest to the LINE group (once a day, only inside the digest window)')]
 class SendHealthDigest extends Command
 {
+    /** After this many failed digest runs in a day, stop retrying. */
+    public const int MAX_FAILED_DIGESTS = 3;
+
+    /** From this app-timezone time on, a failed check is final even with attempts left (no retry would finish in time). */
+    public const string FAILURE_FINAL_AT = '11:50';
+
     public function handle(HealthDigest $digest, Notifier $notifier): int
     {
         $now = CarbonImmutable::now(config('app.timezone'));
@@ -31,11 +39,14 @@ class SendHealthDigest extends Command
 
         $today = $now->startOfDay();
 
-        $alreadySent = SyncRun::query()
+        $digests = SyncRun::query()
             ->where('job', SyncJob::HealthDigest)
             ->where('started_at', '>=', $today)
-            ->where('started_at', '<', $today->addDay())
-            ->exists();
+            ->where('started_at', '<', $today->addDay());
+
+        // A failed push (e.g. LINE 5xx) is retried on the next tick, at most MAX_FAILED_DIGESTS times a day.
+        $alreadySent = (clone $digests)->where('status', SyncStatus::Ok)->exists()
+            || (clone $digests)->where('status', SyncStatus::Failed)->count() >= self::MAX_FAILED_DIGESTS;
 
         if ($alreadySent) {
             $this->components->info('今日已推播');
@@ -43,26 +54,38 @@ class SendHealthDigest extends Command
             return self::SUCCESS;
         }
 
-        $check = SyncRun::query()
-            ->where('job', SyncJob::HealthCheck)
-            ->where('started_at', '>=', $today)
-            ->where('started_at', '<', $today->addDay())
-            ->latest('started_at')->latest('id')
-            ->first();
+        $check = HealthCheckRunner::todaysRuns($now)->latest('started_at')->latest('id')->first();
+        $stale = $check !== null && HealthCheckRunner::isStale($check, $now);
 
-        if ($check === null || $check->status === SyncStatus::Running) {
+        if ($check === null || ($check->status === SyncStatus::Running && ! $stale)) {
             $this->components->info('今日巡檢尚未完成');
+
+            return self::SUCCESS;
+        }
+
+        $checkFailed = $stale || $check->status === SyncStatus::Failed;
+
+        // A failed attempt is final only once no retry is left (attempts used up, or too close to the digest cutoff).
+        if ($checkFailed
+            && HealthCheckRunner::todaysRuns($now)->count() < config('infolink.health.max_attempts')
+            && $time < self::FAILURE_FINAL_AT) {
+            $this->components->info('今日巡檢失敗，等待重試');
 
             return self::SUCCESS;
         }
 
         $run = SyncRun::create(['job' => SyncJob::HealthDigest, 'started_at' => now(), 'status' => SyncStatus::Running]);
         $stats = ['sent' => 0, 'findings' => 0, 'target' => 'personal'];
-        $log = null;
+        $logs = [];
+        $targets = [];
 
-        if ($check->status === SyncStatus::Failed) {
-            $log = $notifier->sendLine($digest->failureText($check));
-        } elseif (($text = $digest->build($today)) !== null) {
+        if ($checkFailed) {
+            $logs[] = $notifier->sendLine($digest->failureText($check));
+            $targets[] = 'personal';
+        }
+
+        // A partial failure still pushes the group digest when it has something new, with a hint line.
+        if (($text = $digest->build($today, partialFailure: $checkFailed)) !== null) {
             $stats['findings'] = $digest->countFindings($today);
             $groupId = config('services.line.group_id') ?: null;
 
@@ -70,24 +93,27 @@ class SendHealthDigest extends Command
                 Log::warning('LINE_GROUP_ID 未設定，巡檢摘要改送個人');
             }
 
-            $stats['target'] = $groupId === null ? 'personal' : 'group';
-            $log = $notifier->sendLine($text, to: $groupId);
+            $targets[] = $groupId === null ? 'personal' : 'group';
+            $logs[] = $notifier->sendLine($text, to: $groupId);
         }
 
-        $failed = $log?->status === NotificationStatus::Failed;
-        $stats['sent'] = $log?->status === NotificationStatus::Sent ? 1 : 0;
+        $failedLogs = collect($logs)->filter(fn (NotificationLog $log): bool => $log->status === NotificationStatus::Failed);
+        $failed = $failedLogs->isNotEmpty();
+        $errors = $failedLogs->map(fn (NotificationLog $log): string => (string) $log->error)->implode("\n");
+        $stats['sent'] = collect($logs)->filter(fn (NotificationLog $log): bool => $log->status === NotificationStatus::Sent)->count();
+        $stats['target'] = $targets === [] ? 'personal' : implode('+', array_unique($targets));
 
         $run->update([
             'status' => $failed ? SyncStatus::Failed : SyncStatus::Ok,
             'finished_at' => now(),
             'stats' => $stats,
-            'error' => $failed ? $log->error : null,
+            'error' => $failed ? $errors : null,
         ]);
 
         $summary = collect($stats)->map(fn ($value, string $key): string => "{$key} {$value}")->implode(', ');
 
         if ($failed) {
-            $this->components->error("巡檢摘要: {$summary}\n{$log->error}");
+            $this->components->error("巡檢摘要: {$summary}\n{$errors}");
 
             return self::FAILURE;
         }

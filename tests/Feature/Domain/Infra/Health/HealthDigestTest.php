@@ -73,7 +73,6 @@ it('formats the header and sections for 18 servers and 4 ACLs', function () {
     ]);
 
     $text = app(HealthDigest::class)->build(digestDate());
-    fwrite(STDERR, "\n---SAMPLE---\n{$text}\n---\n");
 
     expect($text)->toBe(implode("\n", [
         '⚠️ 每日巡檢 11/17：18 台機器（2 台異常）、4 個 WAF（1 個異常）',
@@ -214,16 +213,119 @@ it('does nothing when no health check ran today yet', function () {
     expect(SyncRun::query()->where('job', SyncJob::HealthDigest)->count())->toBe(0);
 });
 
-it('sends a failed check to the personal user only', function () {
+function failedCheckRuns(int $count, string $error = 'SSM 逾時'): void
+{
+    foreach (range(1, $count) as $i) {
+        SyncRun::create(['job' => SyncJob::HealthCheck, 'started_at' => "2026-11-17 0{$i}:30:00", 'finished_at' => "2026-11-17 0{$i}:35:00", 'status' => SyncStatus::Failed, 'error' => $error]);
+    }
+}
+
+it('waits for a retry after a failed attempt that is not the last one', function () {
     $this->travelTo(CarbonImmutable::parse('2026-11-17 08:10', 'Asia/Taipei'));
     healthCheckWith([dFinding('critical', 'x')], status: HealthStatus::Critical);
-    checkRun(SyncStatus::Failed, 'SSM 逾時');
+    failedCheckRuns(1);
+
+    $this->artisan('infolink:health-digest')->expectsOutputToContain('等待重試')->assertSuccessful();
+
+    Http::assertNothingSent();
+    expect(SyncRun::query()->where('job', SyncJob::HealthDigest)->count())->toBe(0);
+});
+
+it('sends a final failed check to the personal user only when nothing new is found', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:10', 'Asia/Taipei'));
+    healthCheckWith([dFinding('warning', 'ongoing', 2)]);
+    failedCheckRuns(3);
 
     $this->artisan('infolink:health-digest')->assertSuccessful();
 
     expect(pushedTo())->toBe(['Uuser']);
     Http::assertSent(fn (Request $request) => str_contains($request->data()['messages'][0]['text'], '❌ 今日巡檢失敗：SSM 逾時'));
     expect(SyncRun::latestFor(SyncJob::HealthDigest)->stats)->toMatchArray(['sent' => 1, 'target' => 'personal']);
+});
+
+it('a failed check is final at 11:50 and still pushes new findings to the group with a hint line', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 11:50', 'Asia/Taipei'));
+    healthCheckWith([dFinding('critical', 'journal 暴增')], status: HealthStatus::Critical);
+    failedCheckRuns(1, 'WAF EC: denied');
+
+    $this->artisan('infolink:health-digest')->assertSuccessful();
+
+    expect(pushedTo())->toBe(['Uuser', 'Cgroup']);
+    $group = collect(Http::recorded())->map(fn (array $pair): string => $pair[0]->data()['messages'][0]['text'])->last();
+    expect($group)->toContain('• web-1｜journal 暴增')
+        ->toContain("（部分巡檢失敗，詳見後台）\n明細：http://127.0.0.1:8080/admin/health-checks")
+        ->not->toContain('WAF EC: denied')
+        ->and(SyncRun::latestFor(SyncJob::HealthDigest)->stats)->toMatchArray(['sent' => 2, 'findings' => 1, 'target' => 'personal+group']);
+});
+
+it('treats a check stuck Running for over 15 minutes as failed', function () {
+    SyncRun::create(['job' => SyncJob::HealthCheck, 'started_at' => '2026-11-17 07:00:00', 'status' => SyncStatus::Running]);
+
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 07:10', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest --force')->expectsOutputToContain('今日巡檢尚未完成')->assertSuccessful();
+
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:10', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest')->expectsOutputToContain('等待重試')->assertSuccessful();
+    Http::assertNothingSent();
+
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 11:50', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest')->assertSuccessful();
+
+    expect(pushedTo())->toBe(['Uuser']);
+    Http::assertSent(fn (Request $request) => str_contains($request->data()['messages'][0]['text'], '❌ 今日巡檢失敗：巡檢未完成'));
+});
+
+it('retries a digest that failed on a LINE 5xx and gives up after 3 failed runs', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:10', 'Asia/Taipei'));
+    Http::swap(new Factory);
+    Http::fake(['api.line.me/*' => Http::response(['message' => 'down'], 503)]);
+    healthCheckWith([dFinding('warning', 'x')]);
+    checkRun();
+
+    $this->artisan('infolink:health-digest');
+    expect(SyncRun::latestFor(SyncJob::HealthDigest)->status)->toBe(SyncStatus::Failed);
+
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:20', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest');
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:30', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest');
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:40', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest')->expectsOutputToContain('今日已推播');
+
+    Http::assertSentCount(3);
+    expect(SyncRun::query()->where('job', SyncJob::HealthDigest)->where('status', SyncStatus::Failed)->count())->toBe(3);
+});
+
+it('sends on the next tick after a transient LINE failure', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:10', 'Asia/Taipei'));
+    Http::swap(new Factory);
+    Http::fakeSequence('api.line.me/*')->push(['message' => 'down'], 503)->push([], 200);
+    healthCheckWith([dFinding('warning', 'x')]);
+    checkRun();
+
+    $this->artisan('infolink:health-digest');
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:20', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest')->assertSuccessful();
+    $this->artisan('infolink:health-digest')->expectsOutputToContain('今日已推播');
+
+    Http::assertSentCount(2);
+    expect(SyncRun::latestFor(SyncJob::HealthDigest))->status->toBe(SyncStatus::Ok)->stats->toMatchArray(['sent' => 1]);
+});
+
+it('does not push a day with only ongoing findings', function () {
+    healthCheckWith([dFinding('warning', 'ssh 失敗 300 次', 3)]);
+    healthCheckWith([dFinding('critical', 'journal 暴增', 2)], 'web-2', status: HealthStatus::Critical);
+
+    expect(app(HealthDigest::class)->build(digestDate()))->toBeNull();
+});
+
+it('lists ongoing findings next to a new one', function () {
+    healthCheckWith([dFinding('warning', 'ssh 失敗 300 次', 3)]);
+    healthCheckWith([dFinding('warning', 'nginx 5xx 暴增')], 'web-2');
+
+    expect(app(HealthDigest::class)->build(digestDate()))
+        ->toContain("🟡 新\n• web-2｜nginx 5xx 暴增")
+        ->toContain("⏳ 持續\n• web-1｜ssh 失敗 300 次（持續 3 天）");
 });
 
 it('marks the digest run failed when LINE refuses the push', function () {

@@ -2,9 +2,11 @@
 
 use App\Domain\Infra\Health\WafGateway;
 use Aws\CommandInterface;
+use Aws\Exception\AwsException;
 use Aws\Result;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 
 /** Gateway whose AWS clients use the given handler (MockHandler or any callable). */
@@ -98,4 +100,21 @@ it('topBlocked returns null and stops the queries when they stay Running past th
         ->and($stopped)->toBe(['q0', 'q1', 'q2', 'q3']);
 
     Carbon::setTestNow();
+});
+
+it('webAcls keeps an ACL with a null log group when reading its logging configuration fails', function () {
+    Log::spy();
+
+    $handler = function (CommandInterface $command) {
+        return match ($command->getName()) {
+            'ListWebACLs' => new Result(['WebACLs' => $command['Scope'] === 'REGIONAL' ? [['Name' => 'shop', 'ARN' => 'arn:aws:wafv2:ap-northeast-1:123456789012:regional/webacl/shop/abc', 'Id' => 'abc', 'LockToken' => 't']] : []]),
+            'GetLoggingConfiguration' => new AwsException('denied', $command, ['code' => 'AccessDeniedException']),
+        };
+    };
+
+    $acls = wafGatewayWith($handler)->webAcls('EC');
+
+    expect($acls)->toHaveCount(1)
+        ->and($acls[0])->toMatchArray(['name' => 'shop', 'logGroup' => null]);
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context) => str_contains($message, 'WAF 記錄設定讀取失敗') && $context['error'] === 'AccessDeniedException')->once();
 });

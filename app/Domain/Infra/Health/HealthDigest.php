@@ -19,18 +19,21 @@ class HealthDigest
 
     /**
      * @param  CarbonImmutable  $date  Taipei date of the check; WAF stats are collected for the previous day
-     * @return string|null null when no server or ACL has a warning or critical finding
+     * @param  bool  $partialFailure  the day's check failed in part; adds a hint line before the detail link
+     * @return string|null null when no server or ACL has a new (first-day) warning or critical finding; ongoing
+     *                     findings alone never push, they are only listed when something new is pushed
      */
-    public function build(CarbonImmutable $date): ?string
+    public function build(CarbonImmutable $date, bool $partialFailure = false): ?string
     {
         $date = $date->setTimezone(config('app.timezone'))->startOfDay();
         ['servers' => $servers, 'acls' => $aclCount, 'items' => $items, 'abnormalServers' => $abnormalServers, 'abnormalAcls' => $abnormalAcls] = $this->gather($date);
 
-        if ($items === []) {
+        $isNew = fn (array $item): bool => (int) ($item[1]['streak_days'] ?? 1) <= 1;
+
+        if (array_filter($items, $isNew) === []) {
             return null;
         }
 
-        $isNew = fn (array $item): bool => (int) ($item[1]['streak_days'] ?? 1) <= 1;
         $isCritical = fn (array $item): bool => $item[1]['level'] === FindingLevel::Critical->value;
 
         $sections = [
@@ -70,6 +73,11 @@ class HealthDigest
         }
 
         $lines[] = '';
+
+        if ($partialFailure) {
+            $lines[] = '（部分巡檢失敗，詳見後台）';
+        }
+
         $lines[] = '明細：'.rtrim((string) config('app.url'), '/').'/admin/health-checks';
 
         return implode("\n", $lines);
@@ -77,7 +85,9 @@ class HealthDigest
 
     public function failureText(SyncRun $run): string
     {
-        return '❌ 今日巡檢失敗：'.mb_substr((string) $run->error, 0, 300);
+        $error = (string) $run->error ?: '巡檢未完成（逾時或被中止）';
+
+        return '❌ 今日巡檢失敗：'.mb_substr($error, 0, 300);
     }
 
     /**
