@@ -27,6 +27,7 @@ class ServerDiskCollector
     public function __construct(
         private readonly SsmGateway $gateway,
         private readonly DiskUsageParser $parser,
+        private readonly ServerRegistry $registry,
     ) {}
 
     public function collect(): SyncRun
@@ -65,22 +66,7 @@ class ServerDiskCollector
         $nodes = collect($this->gateway->instances($account, $region));
         $stats['servers'] += $nodes->count();
 
-        $servers = $nodes->mapWithKeys(fn (array $node): array => [$node['instance_id'] => Server::query()->updateOrCreate(
-            ['instance_id' => $node['instance_id']],
-            [
-                ...collect($node)->except('instance_id')->all(),
-                'account' => $account,
-                'region' => $region,
-                'is_active' => true,
-                'last_seen_at' => now(),
-            ],
-        )]);
-
-        Server::query()
-            ->where('account', $account)
-            ->where('region', $region)
-            ->whereNotIn('instance_id', $servers->keys())
-            ->update(['is_active' => false]);
+        $servers = $this->registry->sync($account, $region, $nodes->all());
 
         $reachable = $servers->filter(fn (Server $server): bool => $server->ping_status === 'Online' && isset(SsmGateway::DISK_COMMANDS[$server->platform]));
 
