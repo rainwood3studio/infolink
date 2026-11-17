@@ -12,6 +12,7 @@ use App\Domain\Alerts\Rules\MaintenanceRenewalRule;
 use App\Domain\Alerts\Rules\ReceivableDueRule;
 use App\Domain\Alerts\Rules\ReceivableOverdueRule;
 use App\Domain\Alerts\Rules\ServerDiskRule;
+use App\Domain\Alerts\Rules\ServerHealthRule;
 use App\Domain\Alerts\Rules\SyncFailedRule;
 use App\Domain\Alerts\Rules\TrackedIssueRule;
 use App\Domain\Alerts\Rules\VatReserveRule;
@@ -263,6 +264,16 @@ class AlertRuleSeeder extends Seeder
                 'title_template' => '{name} {mount} 已用 {percent}%（剩 {free} GB）',
                 'fingerprint_template' => 'disk-usage:{instance_id}:{mount}',
                 'params' => ['days' => 14],
+            ],
+            [
+                'key' => 'server-health',
+                'name' => '每日巡檢異常',
+                'description' => '每日巡檢的 critical 項目（OOM 多次、kernel 錯誤、非白名單 IP 登入、10 倍以上異常）；當天巡檢沒有再出現就自動結案。',
+                'query_class' => ServerHealthRule::class,
+                'severity' => InsightSeverity::Critical,
+                'category' => Category::Company,
+                'title_template' => '{subject}｜{title}',
+                'fingerprint_template' => 'health:{subject_id}:{key}',
             ],
         ];
     }
