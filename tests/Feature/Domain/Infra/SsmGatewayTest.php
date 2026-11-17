@@ -73,3 +73,15 @@ it('runScript records a per-instance fetch failure and keeps the other results',
     expect($result['i-a'])->toBe(['status' => 'Failed', 'output' => '', 'error' => 'no such invocation'])
         ->and($result['i-b']['output'])->toBe('ok');
 });
+
+it('runScript falls back to StatusDetails when a failed invocation has no stderr', function () {
+    $gateway = mockedGateway([
+        new Result(['Command' => ['CommandId' => '11111111-2222-3333-4444-555555555555']]),
+        new Result(['CommandInvocations' => [['InstanceId' => 'i-a', 'Status' => 'Failed', 'StatusDetails' => 'Failed']]]),
+        new Result(['Status' => 'Failed', 'StatusDetails' => 'ExecutionTimedOut', 'StandardOutputContent' => '', 'StandardErrorContent' => '']),
+    ]);
+
+    $result = $gateway->runScript('acct', 'ap-northeast-1', 'AWS-RunShellScript', 'echo', ['i-a'], 'test');
+
+    expect($result['i-a'])->toBe(['status' => 'Failed', 'output' => '', 'error' => 'ExecutionTimedOut']);
+});

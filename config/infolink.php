@@ -59,7 +59,7 @@ return [
         'reboot_notice_days' => 14,
         'oom_critical' => 3,
         'docker_dies' => 3,
-        'ssh_allowlist' => ['211.72.1.43/32', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
+        'ssh_allowlist' => ['211.72.1.43/32', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '::1'],
         'retention_days' => 90,
         'collect_after' => '06:30',
         'digest_after' => '08:00',

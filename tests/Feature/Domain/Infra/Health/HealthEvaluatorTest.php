@@ -53,7 +53,9 @@ it('floor wins over a tiny baseline', function () {
     $ev = new HealthEvaluator;
 
     expect(findingByKey($ev->evaluateServer(evalMetrics(['journal_err' => ['count' => 49, 'top' => []]]), $history, []), 'journal'))->toBeNull()
-        ->and(findingByKey($ev->evaluateServer(evalMetrics(['journal_err' => ['count' => 50, 'top' => []]]), $history, []), 'journal')->level)->toBe(FindingLevel::Critical);
+        ->and(findingByKey($ev->evaluateServer(evalMetrics(['journal_err' => ['count' => 50, 'top' => []]]), $history, []), 'journal')->level)->toBe(FindingLevel::Warning)
+        ->and(findingByKey($ev->evaluateServer(evalMetrics(['journal_err' => ['count' => 149, 'top' => []]]), $history, []), 'journal')->level)->toBe(FindingLevel::Warning)
+        ->and(findingByKey($ev->evaluateServer(evalMetrics(['journal_err' => ['count' => 150, 'top' => []]]), $history, []), 'journal')->level)->toBe(FindingLevel::Critical);
 });
 
 it('uses a zero mean title and ignores null history entries', function () {
@@ -67,6 +69,8 @@ it('ssh login from allowlisted and private ips is fine, others are critical', fu
     $metrics = evalMetrics(['ssh_login' => [
         ['user' => 'ubuntu', 'ip' => '211.72.1.43', 'n' => 1],
         ['user' => 'ubuntu', 'ip' => '172.31.1.5', 'n' => 1],
+        ['user' => 'ubuntu', 'ip' => '127.0.0.1', 'n' => 1],
+        ['user' => 'ubuntu', 'ip' => '::1', 'n' => 1],
         ['user' => 'root', 'ip' => '220.134.215.127', 'n' => 1],
     ]]);
 

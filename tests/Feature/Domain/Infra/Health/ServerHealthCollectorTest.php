@@ -1,7 +1,10 @@
 <?php
 
+use App\Domain\Infra\Health\HealthEvaluator;
+use App\Domain\Infra\Health\PartialCollectionFailure;
 use App\Domain\Infra\Health\ServerHealthCollector;
 use App\Domain\Infra\SsmGateway;
+use App\Enums\FindingLevel;
 use App\Enums\HealthStatus;
 use App\Models\Server;
 use App\Models\ServerHealthCheck;
@@ -157,6 +160,60 @@ it('stores healthy targets and then throws naming the failed target', function (
         $mock->shouldReceive('runScript')->andReturnUsing(fn ($a, $r, $d, $s, $ids) => okResults($ids, $fixture));
     });
 
-    expect(fn () => app(ServerHealthCollector::class)->collect())->toThrow(RuntimeException::class, 'a@r1: boom');
+    try {
+        app(ServerHealthCollector::class)->collect();
+        $this->fail('expected PartialCollectionFailure');
+    } catch (PartialCollectionFailure $exception) {
+        expect($exception->getMessage())->toContain('a@r1: boom')
+            ->and($exception->stats)->toMatchArray(['servers' => 1, 'checked' => 1]);
+    }
+
     expect(ServerHealthCheck::query()->count())->toBe(1);
+});
+
+it('a same-day re-run does not feed its own baseline', function () {
+    $this->travelTo(now()->setTimezone('Asia/Taipei')->setTime(9, 0));
+    $server = Server::factory()->create(['instance_id' => 'i-a']);
+    $journal = fn (int $count): array => ['journal_err' => ['count' => $count, 'top' => []]];
+    foreach (range(1, 7) as $daysAgo) {
+        // Two checks on one prior day: only the newest of that day may count.
+        ServerHealthCheck::factory()->for($server)->create(['checked_at' => now()->subDays($daysAgo)->setTime(7, 0), 'metrics' => $journal(10)]);
+    }
+    ServerHealthCheck::factory()->for($server)->create(['checked_at' => now()->subDay()->setTime(6, 40), 'metrics' => $journal(5000)]);
+    ServerHealthCheck::factory()->for($server)->create(['checked_at' => now()->setTime(7, 0), 'metrics' => $journal(200)]);
+    mockHealthGateway([healthNode('i-a')], fn ($a, $r, $doc, $script, $ids) => okResults($ids, json_encode($journal(200))));
+
+    app(ServerHealthCollector::class)->collect();
+
+    $rerun = ServerHealthCheck::query()->latest('id')->first();
+    $finding = collect($rerun->findings)->firstWhere('key', 'journal');
+    expect($finding['level'])->toBe(FindingLevel::Critical->value)
+        ->and($finding['baseline'])->toEqual(10);
+});
+
+it('stores a server whose evaluation throws as unreachable and keeps going', function () {
+    $fixture = file_get_contents(base_path('tests/Fixtures/health/minimal.json'));
+    mockHealthGateway([healthNode('i-bad'), healthNode('i-good')], fn ($a, $r, $doc, $script, $ids) => okResults($ids, $fixture));
+    $this->mock(HealthEvaluator::class, function ($mock) {
+        $mock->shouldReceive('evaluateServer')->once()->andThrow(new TypeError('malformed'));
+        $mock->shouldReceive('evaluateServer')->once()->andReturn([]);
+    });
+
+    $stats = app(ServerHealthCollector::class)->collect();
+
+    $bad = ServerHealthCheck::query()->whereRelation('server', 'instance_id', 'i-bad')->sole();
+    expect($bad->status)->toBe(HealthStatus::Unreachable)
+        ->and($bad->findings[0]['title'])->toBe('巡檢失敗：輸出無法處理')
+        ->and($bad->error)->toBe('malformed')
+        ->and($stats)->toMatchArray(['checked' => 1, 'unreachable' => 1]);
+});
+
+it('keeps the SSM error text out of the unreachable finding title', function () {
+    mockHealthGateway([healthNode('i-a')], fn () => ['i-a' => ['status' => 'Failed', 'output' => '', 'error' => 'bash: /secret/path: Permission denied']]);
+
+    app(ServerHealthCollector::class)->collect();
+
+    $check = ServerHealthCheck::query()->sole();
+    expect($check->findings[0]['title'])->toBe('巡檢失敗：Failed')
+        ->and($check->error)->toBe('Failed bash: /secret/path: Permission denied');
 });

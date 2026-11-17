@@ -15,7 +15,8 @@ use Throwable;
 
 /**
  * Runs the read-only health script on every running Linux SSM node and stores one {@see ServerHealthCheck} per server.
- * The orchestrating command owns the SyncRun; this class throws only when every target failed.
+ * The orchestrating runner owns the SyncRun. A failing server is stored as Unreachable and does not throw; a failing
+ * target (account@region) throws {@see PartialCollectionFailure} after the other targets ran, carrying their stats.
  */
 class ServerHealthCollector
 {
@@ -31,6 +32,8 @@ class ServerHealthCollector
     /**
      * @param  array<string, int>  $stats
      * @return array<string, int>
+     *
+     * @throws PartialCollectionFailure when at least one target failed
      */
     public function collect(array $stats = []): array
     {
@@ -50,7 +53,7 @@ class ServerHealthCollector
         ServerHealthCheck::query()->where('checked_at', '<', now()->subDays(config('infolink.health.retention_days')))->delete();
 
         if ($errors !== []) {
-            throw new RuntimeException(Str::limit(implode("\n", $errors), 2000));
+            throw new PartialCollectionFailure(Str::limit(implode("\n", $errors), 2000), $stats);
         }
 
         return $stats;
@@ -100,15 +103,16 @@ class ServerHealthCollector
                 }
 
                 $metrics = $this->parser->parse($result['output']);
+                $findings = $this->evaluator->evaluateServer($metrics, $this->history($server), $this->previousFindings($server));
             } catch (Throwable $exception) {
                 $error = $exception instanceof UnparseableOutput ? trim("{$result['status']} {$exception->getMessage()}") : $exception->getMessage();
-                $title = Str::limit("巡檢失敗：{$error}", 200, '');
-                $this->store($server, HealthStatus::Unreachable, findings: [new Finding('unreachable', FindingLevel::Warning, $title)], error: $error, stats: $stats, statKey: 'unreachable');
+                // The title goes to the LINE group: status only, the error text stays on the page.
+                $title = '巡檢失敗：'.($result['status'] === 'Success' ? '輸出無法處理' : $result['status']);
+                $this->store($server, HealthStatus::Unreachable, findings: [new Finding('unreachable', FindingLevel::Warning, $title)], error: Str::limit($error, 2000), stats: $stats, statKey: 'unreachable');
 
                 continue;
             }
 
-            $findings = $this->evaluator->evaluateServer($metrics, $this->history($server), $this->previousFindings($server));
             $this->store($server, HealthStatus::fromFindings($findings), $metrics, $findings, stats: $stats, statKey: 'checked');
         }
     }
@@ -121,17 +125,25 @@ class ServerHealthCollector
     }
 
     /**
-     * Metrics of the last N successful checks, newest first.
+     * Metrics of the newest successful check of each prior day (one per day, so same-day re-runs never feed the
+     * baseline), newest first, at most N days.
      *
      * @return list<array<string, mixed>>
      */
     private function history(Server $server): array
     {
+        $timezone = config('app.timezone');
+
         return $server->healthChecks()
             ->whereNotNull('metrics')
+            ->where('checked_at', '<', now()->setTimezone($timezone)->startOfDay())
             ->latest('checked_at')->latest('id')
-            ->limit(config('infolink.health.baseline_runs'))
+            ->limit(config('infolink.health.baseline_runs') * 4)
+            ->get(['checked_at', 'metrics'])
+            ->unique(fn (ServerHealthCheck $check): string => $check->checked_at->setTimezone($timezone)->toDateString())
+            ->take(config('infolink.health.baseline_runs'))
             ->pluck('metrics')
+            ->values()
             ->all();
     }
 
@@ -143,7 +155,7 @@ class ServerHealthCollector
     private function previousFindings(Server $server): array
     {
         return $server->healthChecks()
-            ->where('checked_at', '<', now()->startOfDay())
+            ->where('checked_at', '<', now()->setTimezone(config('app.timezone'))->startOfDay())
             ->latest('checked_at')->latest('id')
             ->first()?->findings ?? [];
     }

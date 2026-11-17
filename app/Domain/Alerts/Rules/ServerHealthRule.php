@@ -13,7 +13,7 @@ use Carbon\CarbonImmutable;
 /**
  * 每日巡檢異常: every `critical` finding of each active server's newest health check (at most 36 hours old) and of
  * each web ACL's newest daily stat (at most 2 days old) becomes an insight. Fingerprint `health:<subject_id>:<key>`
- * (subject_id is the instance id or `waf:<web_acl>`; keys may contain `:`); it auto-resolves once the next check no
+ * (subject_id is the instance id or `waf:<account>:<web_acl>`; keys may contain `:`); it auto-resolves once the next check no
  * longer reports the finding. Raw metric samples are never put in the body.
  *
  * Template variables: subject, subject_id, key, title.
@@ -56,7 +56,7 @@ class ServerHealthRule extends BaseRule
 
         foreach ($stats as $stat) {
             foreach (self::critical($stat->findings) as $finding) {
-                $firings[] = $this->firing($stat->web_acl, 'waf:'.$stat->web_acl, $stat->account, '統計日期 '.$stat->date->format('Y-m-d'), $finding);
+                $firings[] = $this->firing($stat->web_acl, "waf:{$stat->account}:{$stat->web_acl}", $stat->account, '統計日期 '.$stat->date->format('Y-m-d'), $finding);
             }
         }
 

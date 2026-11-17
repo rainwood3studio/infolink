@@ -177,7 +177,9 @@ class SsmGateway
                     $results[$id] = [
                         'status' => $status,
                         'output' => (string) ($invocation['StandardOutputContent'] ?? ''),
-                        'error' => (string) ($invocation['StandardErrorContent'] ?? ''),
+                        'error' => $status === 'Failed' && trim((string) ($invocation['StandardErrorContent'] ?? '')) === ''
+                            ? (string) ($invocation['StatusDetails'] ?? $statuses[$id]['detail'])
+                            : (string) ($invocation['StandardErrorContent'] ?? ''),
                     ];
                 } catch (AwsException $e) {
                     $results[$id] = ['status' => 'Failed', 'output' => '', 'error' => $e->getAwsErrorMessage() ?? $e->getMessage()];

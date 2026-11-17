@@ -38,9 +38,31 @@ tmo() {
   if have timeout; then timeout "$secs" "$@"; else "$@"; fi
 }
 
-# Normalise log lines for grouping: strip digits/PIDs, squeeze spaces, cap at 200 chars.
+# Normalise log lines for grouping: mask secrets, strip digits/PIDs, squeeze spaces, cap at 200 chars.
+# Masking runs BEFORE digits are stripped, else a long hex token shrinks below what the server-side redactor catches.
+# mawk-safe: no {n,} intervals (the 24-char run is spelled out), no IGNORECASE (match on tolower), no backrefs.
 normalize() {
-  awk '{ gsub(/[^\040-\176]/, "?"); gsub(/[0-9]+/, ""); gsub(/[ ]+/, " "); sub(/^ /, ""); print substr($0, 1, 200) }'
+  awk '
+  BEGIN {
+    q = "\047"
+    tok = ""
+    for (i = 0; i < 24; i++) tok = tok "[A-Za-z0-9+/=_-]"
+    tok = tok "[A-Za-z0-9+/=_-]*"
+    kv = "(secret|password|passwd|token|key|authorization|jwt)[\"" q "]?[ \t]*[=:][ \t]*[\"" q "]?[^\"" q " \t,}]+"
+  }
+  {
+    gsub(/[^\040-\176]/, "?")
+    gsub(tok, "***")
+    s = $0; out = ""
+    while (match(tolower(s), kv)) {
+      st = RSTART; len = RLENGTH
+      match(tolower(substr(s, st, len)), /^(secret|password|passwd|token|key|authorization|jwt)/)
+      out = out substr(s, 1, st - 1) substr(s, st, RLENGTH) "=***"
+      s = substr(s, st + len)
+    }
+    $0 = out s
+    gsub(/[0-9]+/, ""); gsub(/[ ]+/, " "); sub(/^ /, ""); print substr($0, 1, 200)
+  }'
 }
 
 # stdin: one key per line (empty line = counted but ungrouped). stdout: "<total>\t[{"<field>":"..","n":N},...]" (top 5)
@@ -163,13 +185,14 @@ sec_docker() {
   local ps
   ps=$(tmo 5 docker ps -a --format '{{.Names}}	{{.State}}	{{.Status}}' 2>/dev/null) || return 1
   [ -n "$ps" ] || { printf '[]'; return 0; }
-  # One stdin stream, tagged lines: E<TAB>name (die events, may be empty) then P<TAB>... (ps rows).
+  # One stdin stream, tagged lines: E<TAB>name<TAB>exitCode (die events, may be empty) then P<TAB>... (ps rows).
   {
-    tmo 8 docker events --since 24h --until "$(date +%s)" --filter event=die --format '{{.Actor.Attributes.name}}' 2>/dev/null | sed 's/^/E\t/'
+    tmo 8 docker events --since 24h --until "$(date +%s)" --filter event=die --format '{{.Actor.Attributes.name}}	{{.Actor.Attributes.exitCode}}' 2>/dev/null | sed 's/^/E\t/'
     printf '%s\n' "$ps" | sed 's/^/P\t/'
   } | awk "$JESC"'
     BEGIN { FS = "\t" }
-    $1 == "E" { dies[$2]++; next }
+    # Exit 0 / 137 (SIGKILL) / 143 (SIGTERM) are deploys and restarts, not crashes; a missing exit code still counts.
+    $1 == "E" { if ($3 != "0" && $3 != "137" && $3 != "143") dies[$2]++; next }
     $1 == "P" {
       name = $2; st = tolower($3); status = $4
       h = ""

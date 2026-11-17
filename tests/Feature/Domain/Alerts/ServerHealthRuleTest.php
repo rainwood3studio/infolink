@@ -42,6 +42,7 @@ test('raises an insight per critical finding only', function () {
 
 test('raises an insight for a critical WAF finding', function () {
     WafDailyStat::factory()->create([
+        'account' => 'EC',
         'web_acl' => 'shop-acl',
         'date' => today()->subDay(),
         'findings' => [($this->finding)('waf_blocked', 'critical', 'WAF 封鎖暴增')],
@@ -50,7 +51,7 @@ test('raises an insight for a critical WAF finding', function () {
     app(RuleEvaluator::class)->evaluate('server-health');
 
     expect(Insight::sole()->only('fingerprint', 'title'))->toBe([
-        'fingerprint' => 'health:waf:shop-acl:waf_blocked',
+        'fingerprint' => 'health:waf:EC:shop-acl:waf_blocked',
         'title' => 'shop-acl｜WAF 封鎖暴增',
     ]);
 });

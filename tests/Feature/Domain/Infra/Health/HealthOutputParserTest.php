@@ -70,3 +70,15 @@ it('keeps ordinary long URI paths but redacts a long token segment', function ()
     expect($uris[0]['uri'])->toBe('/api/v1/customers/orders/export/list?x=1')
         ->and($uris[1]['uri'])->toBe('/reset/***');
 });
+
+it('redacts quoted JSON-style secrets and quoted values with spaces', function () {
+    $json = json_encode(['journal_err' => ['count' => 2, 'top' => [
+        ['msg' => 'config {"jwtSecret":"tcsb_app_short"} loaded', 'n' => 1],
+        ['msg' => 'login password: "abc def" rejected', 'n' => 1],
+    ]]]);
+
+    $top = (new HealthOutputParser)->parse($json)['journal_err']['top'];
+
+    expect($top[0]['msg'])->toBe('config {"jwtSecret":"***"} loaded')->not->toContain('tcsb_app_short')
+        ->and($top[1]['msg'])->not->toContain('abc')->toContain('password: "***');
+});

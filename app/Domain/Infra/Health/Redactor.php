@@ -9,9 +9,10 @@ class Redactor
 {
     public function redact(string $text): string
     {
-        // Keep the key name and separator, drop the value (including a Bearer/Basic scheme word).
+        // Keep the key name and separator (quotes included, e.g. JSON `"jwtSecret":"..."`), drop the value
+        // (including a Bearer/Basic scheme word).
         $text = preg_replace(
-            '/((?:secret|password|passwd|token|key|authorization|jwt)\s*[:=]\s*)(?:(?:bearer|basic)\s+)?\S+/i',
+            '/((?:secret|password|passwd|token|key|authorization|jwt)(["\']?\s*[:=]\s*["\']?))(?:(?:bearer|basic)\s+)?[^"\'\s,}]+/i',
             '$1***',
             $text,
         ) ?? $text;

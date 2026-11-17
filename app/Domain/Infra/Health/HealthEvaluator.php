@@ -159,7 +159,8 @@ class HealthEvaluator
         $mean = array_sum($past) / count($past);
         $floor = (float) $cfg['floors'][$key];
         $level = match (true) {
-            $value >= max($cfg['critical_multiplier'] * $mean, $floor) => FindingLevel::Critical,
+            // Critical needs 3x the floor too, so a tiny baseline cannot turn a barely-above-floor day critical.
+            $value >= max($cfg['critical_multiplier'] * $mean, 3 * $floor) => FindingLevel::Critical,
             $value >= max($cfg['multiplier'] * $mean, $floor) => FindingLevel::Warning,
             default => null,
         };

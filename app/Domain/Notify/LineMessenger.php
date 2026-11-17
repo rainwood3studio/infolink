@@ -28,12 +28,11 @@ class LineMessenger
     }
 
     /**
+     * @param  string|null  $to  LINE user or group id; defaults to the configured personal user
+     *
      * @throws LineNotConfiguredException when the token or user id is missing (the user id is required even for a group push)
      * @throws LineRequestException when LINE refuses the request (4xx)
      * @throws LineUnavailableException when LINE cannot be reached or answers 5xx
-     */
-    /**
-     * @param  string|null  $to  LINE user or group id; defaults to the configured personal user
      */
     public function push(string $text, ?string $to = null): void
     {
