@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Domain\Infra\Health\HealthCheckReport;
 use App\Enums\SyncJob;
 use App\Filament\NavigationGroup;
+use App\Jobs\RunHealthCheckJob;
 use App\Models\SyncRun;
 use BackedEnum;
 use Carbon\CarbonImmutable;
@@ -12,7 +13,6 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\Artisan;
 use Livewire\Attributes\Url;
 use UnitEnum;
 
@@ -64,7 +64,7 @@ class HealthChecks extends Page
                 ->icon(Heroicon::OutlinedPlay)
                 ->requiresConfirmation()
                 ->action(function (): void {
-                    Artisan::queue('infolink:health-check', ['--force' => true]);
+                    RunHealthCheckJob::dispatch();
 
                     Notification::make()->title('已排入巡檢，約 1–2 分鐘後重新整理')->success()->send();
                 }),

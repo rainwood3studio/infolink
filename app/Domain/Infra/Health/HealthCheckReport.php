@@ -37,7 +37,9 @@ class HealthCheckReport
             'servers' => $servers,
             'wafs' => $wafs,
             'summary' => [
-                'servers' => count($servers),
+                // Long-stopped machines (Stopped without an actionable finding) are listed but not counted, as in the digest.
+                'servers' => count(array_filter($servers, fn (array $row): bool => $row['status'] !== HealthStatus::Stopped
+                    || array_filter($row['findings'], fn (array $f): bool => in_array($f['level'], [FindingLevel::Warning->value, FindingLevel::Critical->value], true)) !== [])),
                 'abnormal' => count(array_filter($servers, $isAbnormal)),
                 'unreachable' => count(array_filter($servers, fn (array $row): bool => $row['status'] === HealthStatus::Unreachable)),
                 'wafs' => count($wafs),
