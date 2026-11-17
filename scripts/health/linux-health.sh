@@ -22,10 +22,19 @@ JESC='function jesc(s,  i, c, r) {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# Run with a time limit when `timeout` exists.
+# Global time budget: SSM kills the run at 60s (executionTimeout), so everything must finish before ~50s.
+START=$(date +%s)
+BUDGET=50      # hard cap for any single command (clamped to what is left)
+DEADLINE=40    # a section that starts after this many seconds yields null
+elapsed() { echo $(($(date +%s) - START)); }
+
+# Run with a time limit (clamped to the remaining budget) when `timeout` exists.
 tmo() {
-  local secs=$1
+  local secs=$1 left
   shift
+  left=$((BUDGET - $(elapsed)))
+  [ "$left" -ge 1 ] || return 124
+  [ "$secs" -gt "$left" ] && secs=$left
   if have timeout; then timeout "$secs" "$@"; else "$@"; fi
 }
 
@@ -54,15 +63,18 @@ topjson() {
 }
 
 # Journal helpers -------------------------------------------------------------------------------------------------
-journal_ok() { have journalctl && tmo 10 journalctl --no-pager -n 1 -q -o cat >/dev/null 2>&1; }
+# Probed once (JOURNAL_OK=1/0) in main.
+JOURNAL_OK=0
+journal_ok() { [ "$JOURNAL_OK" = 1 ]; }
+journal_probe() { have journalctl && tmo 5 journalctl --no-pager -n 1 -q -o cat >/dev/null 2>&1 && JOURNAL_OK=1; }
 # $1 = optional grep -E prefilter (keeps memory bounded); remaining args go to journalctl.
 jc() {
   local filter=$1
   shift
   if [ -n "$filter" ]; then
-    tmo 25 journalctl --no-pager -q -o cat --since "24 hours ago" "$@" 2>/dev/null | grep -v '^-- ' | grep -E "$filter" | head -c 3000000
+    tmo 12 journalctl --no-pager -q -o cat --since "24 hours ago" "$@" 2>/dev/null | grep -v '^-- ' | grep -E "$filter" | head -c 3000000
   else
-    tmo 25 journalctl --no-pager -q -o cat --since "24 hours ago" "$@" 2>/dev/null | grep -v '^-- ' | head -c 3000000
+    tmo 12 journalctl --no-pager -q -o cat --since "24 hours ago" "$@" 2>/dev/null | grep -v '^-- ' | head -c 3000000
   fi
 }
 
@@ -147,24 +159,27 @@ sec_ssh_login() {
 
 sec_docker() {
   have docker || return 1
-  tmo 10 docker info >/dev/null 2>&1 || return 1
+  tmo 5 docker info >/dev/null 2>&1 || return 1
   local ps
-  ps=$(tmo 15 docker ps -a --format '{{.Names}}	{{.State}}	{{.Status}}' 2>/dev/null) || return 1
+  ps=$(tmo 5 docker ps -a --format '{{.Names}}	{{.State}}	{{.Status}}' 2>/dev/null) || return 1
   [ -n "$ps" ] || { printf '[]'; return 0; }
-  awk "$JESC"'
-    FNR == NR { dies[$0]++; next }
-    {
-      n = split($0, p, "\t")
-      st = tolower(p[2]); status = p[3]
+  # One stdin stream, tagged lines: E<TAB>name (die events, may be empty) then P<TAB>... (ps rows).
+  {
+    tmo 8 docker events --since 24h --until "$(date +%s)" --filter event=die --format '{{.Actor.Attributes.name}}' 2>/dev/null | sed 's/^/E\t/'
+    printf '%s\n' "$ps" | sed 's/^/P\t/'
+  } | awk "$JESC"'
+    BEGIN { FS = "\t" }
+    $1 == "E" { dies[$2]++; next }
+    $1 == "P" {
+      name = $2; st = tolower($3); status = $4
       h = ""
       if (status ~ /\(unhealthy\)/) h = "unhealthy"
       else if (status ~ /\(healthy\)/) h = "healthy"
       else if (status ~ /\(health: starting\)/) h = "starting"
       if (++cnt > 40) next
-      printf "%s{\"name\":\"%s\",\"state\":\"%s\",\"health\":%s,\"dies\":%d}", (cnt > 1 ? "," : "["), jesc(substr(p[1], 1, 100)), jesc(substr(st, 1, 30)), (h == "" ? "null" : "\"" h "\""), dies[p[1]] + 0
+      printf "%s{\"name\":\"%s\",\"state\":\"%s\",\"health\":%s,\"dies\":%d}", (cnt > 1 ? "," : "["), jesc(substr(name, 1, 100)), jesc(substr(st, 1, 30)), (h == "" ? "null" : "\"" h "\""), dies[name] + 0
     }
-    END { printf "%s", (cnt > 0 ? "]" : "[]") }
-  ' <(tmo 20 docker events --since 24h --until "$(date +%s)" --filter event=die --format '{{.Actor.Attributes.name}}' 2>/dev/null) <(printf '%s\n' "$ps")
+    END { printf "%s", (cnt > 0 ? "]" : "[]") }'
 }
 
 sec_nginx_5xx() {
@@ -177,7 +192,7 @@ sec_nginx_5xx() {
     printf '{"count":0,"top_uris":[]}'
     return 0
   fi
-  res=$(tmo 30 awk -v cutoff="$cutoff" '
+  res=$(tmo 10 awk -v cutoff="$cutoff" '
     BEGIN { months = "JanFebMarAprMayJunJulAugSepOctNovDec" }
     {
       i = index($0, "["); if (i == 0) next
@@ -197,7 +212,7 @@ sec_nginx_5xx() {
 
 sec_failed_units() {
   have systemctl || return 1
-  tmo 10 systemctl --failed --no-legend --plain --no-pager 2>/dev/null | awk "$JESC"'
+  tmo 5 systemctl --failed --no-legend --plain --no-pager 2>/dev/null | awk "$JESC"'
     { u = $1; if (u == "●" || u == "*" || u ~ /[^\040-\176]/) u = $2; if (u == "" || u !~ /\./) next
       printf "%s\"%s\"", (n++ ? "," : "["), jesc(substr(u, 1, 100)) }
     END { printf "%s", (n ? "]" : "[]") }'
@@ -217,14 +232,22 @@ sec_reboot_required() {
     fi
   elif [ -e /etc/debian_version ]; then
     printf '{"required":false,"since_days":null}'
-  elif have needs-restarting; then
-    tmo 20 needs-restarting -r >/dev/null 2>&1
-    rc=$?
-    case $rc in
-      0) printf '{"required":false,"since_days":null}' ;;
-      1) printf '{"required":true,"since_days":null}' ;;
-      *) return 1 ;;
-    esac
+  elif have rpm; then
+    # Amazon Linux: newest installed kernel vs the running one (needs-restarting can write dnf logs, so not used).
+    local newest ver itime run
+    newest=$(tmo 5 rpm -q kernel --qf '%{INSTALLTIME} %{VERSION}-%{RELEASE}.%{ARCH}\n' 2>/dev/null | sort -rn | head -1)
+    [ -n "$newest" ] || return 1
+    itime=${newest%% *}
+    ver=${newest#* }
+    run=$(uname -r)
+    case "$itime" in '' | *[!0-9]*) return 1 ;; esac
+    if [ "$ver" = "$run" ]; then
+      printf '{"required":false,"since_days":null}'
+    else
+      days=$((($(date +%s) - itime) / 86400))
+      [ "$days" -lt 0 ] && days=0
+      printf '{"required":true,"since_days":%d}' "$days"
+    fi
   else
     return 1
   fi
@@ -250,12 +273,14 @@ sec_snapshot() {
 # Run a section; print its JSON or null. A failing or empty section never breaks the rest.
 run() {
   local out
+  [ "$(elapsed)" -lt "$DEADLINE" ] || { printf 'null'; return 0; }
   out=$("$@" 2>/dev/null) || { printf 'null'; return 0; }
   [ -n "$out" ] && printf '%s' "$out" || printf 'null'
 }
 
 main() {
   exec 2>/dev/null
+  journal_probe
   if journal_ok; then
     KLOG=$(jc 'Out of memory|oom-kill|Killed process|I/O error|EXT4-fs|XFS|segfault|blocked for more than|hung task' -k)
     SSHLOG=$(jc 'Failed password|Invalid user|authentication failure|Accepted ' -u ssh -u sshd)

@@ -57,3 +57,16 @@ it('redacts secrets in every sample field', function () {
         ->and($metrics['kernel_err']['samples'][0])->toContain('***')->not->toContain($hex)
         ->and($metrics['nginx_5xx']['top_uris'][0]['uri'])->toBe('/x?token=***');
 });
+
+it('keeps ordinary long URI paths but redacts a long token segment', function () {
+    $token = str_repeat('Ab1', 12);
+    $json = json_encode(['nginx_5xx' => ['count' => 2, 'top_uris' => [
+        ['uri' => '/api/v1/customers/orders/export/list?x=1', 'n' => 1],
+        ['uri' => "/reset/{$token}", 'n' => 1],
+    ]]]);
+
+    $uris = (new HealthOutputParser)->parse($json)['nginx_5xx']['top_uris'];
+
+    expect($uris[0]['uri'])->toBe('/api/v1/customers/orders/export/list?x=1')
+        ->and($uris[1]['uri'])->toBe('/reset/***');
+});

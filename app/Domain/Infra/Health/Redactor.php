@@ -16,7 +16,7 @@ class Redactor
             $text,
         ) ?? $text;
 
-        // Long base64 / hex runs.
-        return preg_replace('/[0-9a-f]{32,}|[A-Za-z0-9+\/]{32,}={0,2}/i', '***', $text) ?? $text;
+        // Long base64 / hex runs ("/" excluded so ordinary URI paths survive).
+        return preg_replace('/[0-9a-f]{32,}|[A-Za-z0-9+]{32,}={0,2}/i', '***', $text) ?? $text;
     }
 }
