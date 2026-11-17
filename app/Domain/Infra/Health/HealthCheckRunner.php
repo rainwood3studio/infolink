@@ -72,7 +72,14 @@ class HealthCheckRunner
             }
         }
 
-        $stage('規則評估', fn () => $this->rules->evaluate('server-health'));
+        $evaluation = $stage('規則評估', fn () => $this->rules->evaluate('server-health'));
+
+        foreach ($evaluation?->outcomes ?? [] as $outcome) {
+            if ($outcome->error !== null) {
+                Log::error('每日巡檢規則 server-health 失敗', ['error' => $outcome->error]);
+                $errors[] = "規則 {$outcome->key}: {$outcome->error}";
+            }
+        }
 
         $run->update([
             'status' => $errors === [] ? SyncStatus::Ok : SyncStatus::Failed,

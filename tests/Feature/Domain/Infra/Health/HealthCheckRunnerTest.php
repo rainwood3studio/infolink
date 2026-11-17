@@ -2,14 +2,20 @@
 
 use App\Domain\Alerts\EvaluationResult;
 use App\Domain\Alerts\RuleEvaluator;
+use App\Domain\Alerts\RuleOutcome;
 use App\Domain\Infra\Health\HealthCheckRunner;
 use App\Domain\Infra\Health\ServerHealthCollector;
 use App\Domain\Infra\Health\WafCollector;
 use App\Domain\Infra\SsmGateway;
+use App\Enums\HealthStatus;
 use App\Enums\SyncJob;
 use App\Enums\SyncStatus;
+use App\Models\Insight;
+use App\Models\Server;
+use App\Models\ServerHealthCheck;
 use App\Models\SyncRun;
 use Carbon\CarbonImmutable;
+use Database\Seeders\AlertRuleSeeder;
 
 function healthRun(SyncStatus $status, string $startedAt): SyncRun
 {
@@ -103,4 +109,34 @@ it('the command prints a notice and skips when already done today', function () 
     $this->mock(HealthCheckRunner::class)->makePartial()->shouldNotReceive('run');
 
     $this->artisan('infolink:health-check')->expectsOutputToContain('今日已巡檢')->assertExitCode(0);
+});
+
+it('raises a real insight for a critical finding through the unmocked rule evaluator', function () {
+    $this->seed(AlertRuleSeeder::class);
+    $server = Server::factory()->create(['name' => 'scm', 'instance_id' => 'i-scm', 'account' => 'TCSB']);
+    ServerHealthCheck::factory()->for($server)->create([
+        'checked_at' => now(),
+        'status' => HealthStatus::Critical,
+        'findings' => [['key' => 'container:web', 'level' => 'critical', 'title' => '容器 web 重啟', 'value' => 5, 'baseline' => 0.0, 'streak_days' => 1]],
+    ]);
+    $this->mock(SsmGateway::class)->shouldReceive('targets')->andReturn([]);
+    $this->mock(ServerHealthCollector::class)->shouldReceive('collect')->andReturn(['servers' => 1]);
+    $this->mock(WafCollector::class)->shouldNotReceive('collect');
+
+    $run = app(HealthCheckRunner::class)->run();
+
+    expect($run->status)->toBe(SyncStatus::Ok)
+        ->and(Insight::sole()->fingerprint)->toBe('health:i-scm:container:web');
+});
+
+it('marks the run failed when the rule outcome carries an error', function () {
+    $this->mock(SsmGateway::class)->shouldReceive('targets')->andReturn([]);
+    $this->mock(ServerHealthCollector::class)->shouldReceive('collect')->andReturn(['servers' => 1]);
+    $this->mock(RuleEvaluator::class)->shouldReceive('evaluate')->with('server-health')
+        ->andReturn(new EvaluationResult([new RuleOutcome('server-health', '伺服器巡檢', error: 'handler exploded')], false));
+
+    $run = app(HealthCheckRunner::class)->run();
+
+    expect($run->status)->toBe(SyncStatus::Failed)
+        ->and($run->error)->toContain('規則 server-health: handler exploded');
 });
