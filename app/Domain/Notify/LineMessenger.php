@@ -28,11 +28,14 @@ class LineMessenger
     }
 
     /**
-     * @throws LineNotConfiguredException when the token or user id is missing
+     * @throws LineNotConfiguredException when the token or user id is missing (the user id is required even for a group push)
      * @throws LineRequestException when LINE refuses the request (4xx)
      * @throws LineUnavailableException when LINE cannot be reached or answers 5xx
      */
-    public function push(string $text): void
+    /**
+     * @param  string|null  $to  LINE user or group id; defaults to the configured personal user
+     */
+    public function push(string $text, ?string $to = null): void
     {
         if (! $this->isConfigured()) {
             throw new LineNotConfiguredException('LINE not configured');
@@ -43,7 +46,7 @@ class LineMessenger
                 ->acceptJson()
                 ->timeout(10)
                 ->post(self::PUSH_URL, [
-                    'to' => config('services.line.user_id'),
+                    'to' => $to ?? config('services.line.user_id'),
                     'messages' => [
                         ['type' => 'text', 'text' => Str::limit($text, self::MAX_TEXT_LENGTH - 1, '…')],
                     ],

@@ -151,13 +151,13 @@ class Notifier
      *
      * @throws LineUnavailableException after logging, when LINE is down and `$throwIfRetryable` is set
      */
-    public function sendLine(string $text, ?int $insightId = null, ?int $reportId = null, ?NotificationLog $log = null, bool $throwIfRetryable = false): NotificationLog
+    public function sendLine(string $text, ?int $insightId = null, ?int $reportId = null, ?NotificationLog $log = null, bool $throwIfRetryable = false, ?string $to = null): NotificationLog
     {
         $log ??= new NotificationLog(['channel' => NotificationChannel::Line, 'insight_id' => $insightId, 'report_id' => $reportId]);
-        $log->payload = ['text' => $text];
+        $log->payload = array_filter(['text' => $text, 'to' => $to], fn (?string $value): bool => $value !== null);
 
         try {
-            $this->line->push($text);
+            $this->line->push($text, $to);
         } catch (LineNotConfiguredException $exception) {
             return $this->finish($log, NotificationStatus::Skipped, $exception->getMessage());
         } catch (LineRequestException $exception) {

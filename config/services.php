@@ -44,10 +44,11 @@ return [
 
     'line' => [
         /*
-         * LINE Official Account + Messaging API (LINE Notify was discontinued in 2025-03). Push goes to one user.
+         * LINE Official Account + Messaging API (LINE Notify was discontinued in 2025-03). Push goes to one user, or to `group_id` for the daily health digest.
          */
         'channel_access_token' => env('LINE_CHANNEL_ACCESS_TOKEN'),
         'user_id' => env('LINE_USER_ID'),
+        'group_id' => env('LINE_GROUP_ID'),
     ],
 
     'ssm' => [
