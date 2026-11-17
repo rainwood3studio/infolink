@@ -1,6 +1,8 @@
 <?php
 
 use App\Domain\Infra\SsmGateway;
+use Aws\CommandInterface;
+use Aws\Exception\AwsException;
 use Aws\MockHandler;
 use Aws\Result;
 use Illuminate\Support\Sleep;
@@ -56,4 +58,18 @@ it('instances include ec2 state', function () {
     $rows = $gateway->instances('acct', 'ap-northeast-1');
 
     expect($rows[0]['state'])->toBe('stopped');
+});
+
+it('runScript records a per-instance fetch failure and keeps the other results', function () {
+    $gateway = mockedGateway([
+        new Result(['Command' => ['CommandId' => '11111111-2222-3333-4444-555555555555']]),
+        new Result(['CommandInvocations' => [['InstanceId' => 'i-a', 'Status' => 'Success'], ['InstanceId' => 'i-b', 'Status' => 'Success']]]),
+        fn (CommandInterface $cmd) => new AwsException('boom', $cmd, ['code' => 'InvocationDoesNotExist', 'message' => 'no such invocation']),
+        new Result(['Status' => 'Success', 'StandardOutputContent' => 'ok', 'StandardErrorContent' => '']),
+    ]);
+
+    $result = $gateway->runScript('acct', 'ap-northeast-1', 'AWS-RunShellScript', 'echo', ['i-a', 'i-b'], 'test');
+
+    expect($result['i-a'])->toBe(['status' => 'Failed', 'output' => '', 'error' => 'no such invocation'])
+        ->and($result['i-b']['output'])->toBe('ok');
 });

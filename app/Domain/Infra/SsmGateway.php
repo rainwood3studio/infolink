@@ -3,6 +3,7 @@
 namespace App\Domain\Infra;
 
 use Aws\Ec2\Ec2Client;
+use Aws\Exception\AwsException;
 use Aws\Ssm\SsmClient;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Sleep;
@@ -171,12 +172,16 @@ class SsmGateway
             if (! in_array($status, self::TERMINAL_STATUSES, true)) {
                 $results[$id] = ['status' => 'Pending', 'output' => '', 'error' => '等待逾時'];
             } elseif (in_array($status, ['Success', 'Failed'], true)) {
-                $invocation = $client->getCommandInvocation(['CommandId' => $commandId, 'InstanceId' => $id]);
-                $results[$id] = [
-                    'status' => $status,
-                    'output' => (string) ($invocation['StandardOutputContent'] ?? ''),
-                    'error' => (string) ($invocation['StandardErrorContent'] ?? ''),
-                ];
+                try {
+                    $invocation = $client->getCommandInvocation(['CommandId' => $commandId, 'InstanceId' => $id]);
+                    $results[$id] = [
+                        'status' => $status,
+                        'output' => (string) ($invocation['StandardOutputContent'] ?? ''),
+                        'error' => (string) ($invocation['StandardErrorContent'] ?? ''),
+                    ];
+                } catch (AwsException $e) {
+                    $results[$id] = ['status' => 'Failed', 'output' => '', 'error' => $e->getAwsErrorMessage() ?? $e->getMessage()];
+                }
             } else {
                 $results[$id] = ['status' => $status, 'output' => '', 'error' => $statuses[$id]['detail']];
             }
