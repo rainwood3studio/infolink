@@ -134,3 +134,29 @@ it('throws after processing every target when all targets fail', function () {
 
     expect(fn () => app(ServerHealthCollector::class)->collect())->toThrow(RuntimeException::class, 'a@r: boom');
 });
+
+it('treats a server already flagged as stopped by a warning check as still stopped', function () {
+    ServerHealthCheck::factory()->for(Server::factory()->create(['instance_id' => 'i-day2']))->create([
+        'status' => HealthStatus::Warning, 'checked_at' => now()->subDay(),
+        'findings' => [['key' => 'stopped', 'level' => 'warning', 'title' => '機器已停機', 'value' => null, 'baseline' => null, 'streak_days' => 1]],
+    ]);
+    mockHealthGateway([healthNode('i-day2', ['state' => 'stopped'])]);
+
+    app(ServerHealthCollector::class)->collect();
+
+    $check = ServerHealthCheck::query()->latest('id')->first();
+    expect($check->status)->toBe(HealthStatus::Stopped)->and($check->findings)->toBe([]);
+});
+
+it('stores healthy targets and then throws naming the failed target', function () {
+    $fixture = file_get_contents(base_path('tests/Fixtures/health/minimal.json'));
+    $this->mock(SsmGateway::class, function ($mock) use ($fixture) {
+        $mock->shouldReceive('targets')->andReturn([['account' => 'a', 'region' => 'r1'], ['account' => 'b', 'region' => 'r2']]);
+        $mock->shouldReceive('instances')->with('a', 'r1')->andThrow(new RuntimeException('boom'));
+        $mock->shouldReceive('instances')->with('b', 'r2')->andReturn([healthNode('i-b')]);
+        $mock->shouldReceive('runScript')->andReturnUsing(fn ($a, $r, $d, $s, $ids) => okResults($ids, $fixture));
+    });
+
+    expect(fn () => app(ServerHealthCollector::class)->collect())->toThrow(RuntimeException::class, 'a@r1: boom');
+    expect(ServerHealthCheck::query()->count())->toBe(1);
+});

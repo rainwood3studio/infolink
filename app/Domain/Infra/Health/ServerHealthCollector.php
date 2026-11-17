@@ -49,7 +49,7 @@ class ServerHealthCollector
 
         ServerHealthCheck::query()->where('checked_at', '<', now()->subDays(config('infolink.health.retention_days')))->delete();
 
-        if ($errors !== [] && count($errors) === count($targets)) {
+        if ($errors !== []) {
             throw new RuntimeException(Str::limit(implode("\n", $errors), 2000));
         }
 
@@ -71,7 +71,9 @@ class ServerHealthCollector
             $node = $nodes[$instanceId];
 
             if (($node['state'] ?? null) === 'stopped') {
-                $wasStopped = $server->healthChecks()->latest('checked_at')->latest('id')->first()?->status === HealthStatus::Stopped;
+                $previous = $server->healthChecks()->latest('checked_at')->latest('id')->first();
+                $wasStopped = $previous?->status === HealthStatus::Stopped
+                    || in_array('stopped', array_column($previous?->findings ?? [], 'key'), true);
                 $findings = $wasStopped ? [] : [new Finding('stopped', FindingLevel::Warning, '機器已停機')];
                 $this->store($server, $wasStopped ? HealthStatus::Stopped : HealthStatus::Warning, findings: $findings, stats: $stats, statKey: 'stopped');
             } elseif ($server->platform !== 'Linux') {
