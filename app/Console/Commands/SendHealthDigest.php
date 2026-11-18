@@ -14,7 +14,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Log;
 use Throwable;
 
 #[Signature('infolink:health-digest {--force : 忽略推播時間窗}')]
@@ -106,12 +105,8 @@ class SendHealthDigest extends Command
 
             // A partial failure still pushes the group digest when it has something new, with a hint line.
             if ($text !== null) {
+                // No group configured is the normal setup: the digest goes to the personal chat (LINE_USER_ID).
                 $groupId = config('services.line.group_id') ?: null;
-
-                if ($groupId === null) {
-                    Log::warning('LINE_GROUP_ID 未設定，巡檢摘要改送個人');
-                }
-
                 $targets[] = $groupId === null ? 'personal' : 'group';
                 $logs[] = $notifier->sendLine($text, to: $groupId);
             }

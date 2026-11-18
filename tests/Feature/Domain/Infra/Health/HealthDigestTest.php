@@ -150,11 +150,9 @@ it('pushes to the group id when set, else personal with a warning', function () 
 
     SyncRun::query()->where('job', SyncJob::HealthDigest)->delete();
     config(['services.line.group_id' => '']);
-    Log::spy();
 
     $this->artisan('infolink:health-digest')->assertSuccessful();
 
-    Log::shouldHaveReceived('warning')->with('LINE_GROUP_ID 未設定，巡檢摘要改送個人')->once();
     expect(pushedTo())->toBe(['Cgroup', 'Uuser'])
         ->and(SyncRun::latestFor(SyncJob::HealthDigest)->stats['target'])->toBe('personal');
 });

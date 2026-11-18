@@ -131,7 +131,7 @@ aws s3 cp s3://scm-db-backup-625240399201/scm/scm-YYYYMMDD-HHMM.sql.gz .
 - `.env` 的 `HEALTH_CHECK_ENABLED` 是總開關，**預設關閉**。關閉時排程不會跑，但手動指令和頁面的「立即巡檢」仍可使用。
 - `infolink:health-check`：06:30–23:59 每 10 分鐘檢查一次，一天只成功跑一次，最多嘗試 3 次（`--force` 可再跑）。
 - `infolink:health-digest`：08:00–12:00 每 10 分鐘檢查一次，等當天巡檢的最後結果出來再推，一天只推一次。
-- 群組 ID 放在 `LINE_GROUP_ID`。沒設定時，摘要改送個人。
+- 摘要推到「聯騰資訊」官方帳號和你的個人聊天（`LINE_USER_ID`）。`LINE_GROUP_ID` 留空；要改推群組時再填群組 ID。
 
 ### 收集內容
 
