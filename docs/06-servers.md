@@ -1,4 +1,4 @@
-# 06 伺服器維運：硬碟空間監控與 scm 備份
+# 06 伺服器維運：硬碟空間監控、scm 備份與每日巡檢
 
 > 建立：2026-09-30
 
@@ -122,7 +122,63 @@ zcat /home/ubuntu/dbbackup/daily/scm-YYYYMMDD-HHMM.sql.gz | docker exec -i <temp
 aws s3 cp s3://scm-db-backup-625240399201/scm/scm-YYYYMMDD-HHMM.sql.gz .
 ```
 
-## 4. 待辦
+## 4. 每日巡檢（log 異常與 WAF）
+
+**頁面**：後台「維運 → 每日巡檢」（`/admin/health-checks`）。設計文件：`docs/superpowers/specs/2026-11-17-daily-health-check-design.md`
+
+### 開關與排程
+
+- `.env` 的 `HEALTH_CHECK_ENABLED` 是總開關，**預設關閉**。關閉時排程不會跑，但手動指令和頁面的「立即巡檢」仍可使用。
+- `infolink:health-check`：06:30–23:59 每 10 分鐘檢查一次，一天只成功跑一次，最多嘗試 3 次（`--force` 可再跑）。
+- `infolink:health-digest`：08:00–12:00 每 10 分鐘檢查一次，等當天巡檢的最後結果出來再推，一天只推一次。
+- 群組 ID 放在 `LINE_GROUP_ID`。沒設定時，摘要改送個人。
+
+### 收集內容
+
+- **機器**：用 SSM Run Command 送出唯讀腳本 `scripts/health/linux-health.sh`（註記 `infolink: daily health check (read-only)`，以 `nice`／`ionice` 執行，最多 60 秒）。腳本收集近 24 小時的：
+  - journal 錯誤、OOM、kernel 錯誤
+  - SSH 失敗次數與登入來源 IP
+  - docker 容器異常結束（exit code 0／137／143 視為正常停止，不算）
+  - nginx 5xx、failed systemd 服務、待重開機，以及記憶體／負載快照
+  - 樣本都先遮蔽密碼與 token，再去掉數字。
+- **WAF**：CloudWatch `AWS/WAFV2` 前一天（台北時間）的放行／封鎖／計數。tcsb-www 另外用 Logs Insights 取封鎖最多的 IP。
+- 結果存在 `server_health_checks`、`waf_daily_stats`，保留 90 天。
+
+### 判斷規則（`config/infolink.php` 的 `health`）
+
+- 基準是前 7 天每天最後一次巡檢的平均，至少要有 3 天的資料。
+- 達到 3 倍基準而且超過下限算 warning，達到 10 倍基準而且超過 3 倍下限算 critical。
+- 直接判定的情況：
+  - OOM
+  - 非白名單 IP 登入 SSH，算 critical。白名單是 211.72.1.43 加上內網網段。
+  - 容器異常重啟
+  - failed 服務。`getty@tty1.service` 在 EC2 上是雜訊，已列入 `ignored_units`。
+  - 記憶體 ≥ 90%
+  - 待重開機 ≥ 14 天，算 notice。
+- critical 會由警示規則 `server-health` 建立注意事項（`health:<主機或 waf>:<項目>`），推給個人 LINE；當天巡檢不再出現就自動結案。
+- 群組摘要只在出現「新的」warning／critical 時才推，不帶原始 log。持續中的問題只顯示在頁面上。
+
+### 程式位置
+
+| 檔案 | 用途 |
+| --- | --- |
+| `scripts/health/linux-health.sh` | 在機器上執行的唯讀腳本，輸出一行 JSON |
+| `app/Domain/Infra/Health/` | 解析、遮蔽、判斷（`HealthEvaluator`）、收集、WAF、摘要、頁面資料 |
+| `app/Console/Commands/RunHealthCheck.php`、`SendHealthDigest.php` | 排程指令 |
+| `app/Domain/Alerts/Rules/ServerHealthRule.php` | 警示規則 |
+| `app/Filament/Pages/HealthChecks.php` | 頁面 |
+
+### 2026-11-18 第一次正式巡檢
+
+- 18 台全部巡到，耗時 26 秒；4 個 WAF 都有數據。
+- 值得處理的項目：
+  - mirle-jump：fwupd 被 OOM kill。
+  - react_demo：logrotate.service 失敗。
+  - UAT 特斯拉APIs：apache2.service 失敗。
+  - 特斯拉LOG：已 986 天沒重開機。
+- 前一天 WAF 封鎖數：tesla-uat-external 30,538 次（還沒有基準可比）、tcsb-www 5,542 次、scm-waf 4,345 次。
+
+## 5. 待辦
 
 - [x] 第一次完整備份（2026-09-30 09:51 手動執行）：7 分 43 秒，1.5G，已上傳 S3
 - [x] 清理 binlog（2026-09-30）：27 個 26.8G 降到 8 個 7.7G；已用 `SET PERSIST` 把 `binlog_expire_logs_seconds` 改成 604800（7 天）。scm 從 71% 降到 51%

@@ -46,6 +46,11 @@
         .hc-cell-warning { background: color-mix(in oklab, var(--warning-500) 22%, transparent); font-weight: 600; }
         .hc-cell-danger { background: color-mix(in oklab, var(--danger-500) 22%, transparent); font-weight: 600; }
         .hc-badge { display: inline-block; padding: 0.0625rem 0.5rem; border-radius: 999px; font-size: 0.75rem; white-space: nowrap; }
+        .hc-badge-inline { display: none; margin-left: 0.375rem; vertical-align: 0.0625rem; }
+        @media (max-width: 640px) {
+            .hc-badge-inline { display: inline-block; }
+            .hc-status-col { display: none; }
+        }
         .hc-success { background: color-mix(in oklab, var(--success-500) 20%, transparent); }
         .hc-warning { background: color-mix(in oklab, var(--warning-500) 25%, transparent); }
         .hc-danger { background: color-mix(in oklab, var(--danger-500) 25%, transparent); }
@@ -89,7 +94,7 @@
                         <thead>
                             <tr>
                                 <th>機器</th>
-                                <th>狀態</th>
+                                <th class="hc-status-col">狀態</th>
                                 @foreach ($columns as $label)
                                     <th>{{ $label }}</th>
                                 @endforeach
@@ -100,9 +105,10 @@
                                 <tr class="hc-row" tabindex="0" role="button" x-on:click="open = ! open" x-on:keydown.enter="open = ! open" x-bind:aria-expanded="open">
                                     <td>
                                         {{ $server['label'] }}
+                                        <span class="{{ $badge($server['status']) }} hc-badge-inline">{{ $server['status']->getLabel() }}</span>
                                         <span class="hc-sub">{{ collect([$server['instance_id'], $server['account']])->filter()->implode(' · ') }}</span>
                                     </td>
-                                    <td><span class="{{ $badge($server['status']) }}">{{ $server['status']->getLabel() }}</span></td>
+                                    <td class="hc-status-col"><span class="{{ $badge($server['status']) }}">{{ $server['status']->getLabel() }}</span></td>
                                     @foreach ($columns as $key => $label)
                                         <td class="{{ $levelClass($server['levels'][$key] ?? null) }}">
                                             {{ $server['counts'][$key] === null ? '—' : number_format($server['counts'][$key]) }}
@@ -156,7 +162,7 @@
                         <thead>
                             <tr>
                                 <th>Web ACL</th>
-                                <th>狀態</th>
+                                <th class="hc-status-col">狀態</th>
                                 <th>放行</th>
                                 <th>封鎖</th>
                                 <th>近 7 天封鎖</th>
@@ -167,9 +173,10 @@
                                 <tr class="hc-row" tabindex="0" role="button" x-on:click="open = ! open" x-on:keydown.enter="open = ! open" x-bind:aria-expanded="open">
                                     <td>
                                         {{ $waf['name'] }}
+                                        <span class="{{ $badge($waf['status']) }} hc-badge-inline">{{ $waf['status']->getLabel() }}</span>
                                         <span class="hc-sub">{{ $waf['account'] }} · {{ $waf['scope'] }}</span>
                                     </td>
-                                    <td><span class="{{ $badge($waf['status']) }}">{{ $waf['status']->getLabel() }}</span></td>
+                                    <td class="hc-status-col"><span class="{{ $badge($waf['status']) }}">{{ $waf['status']->getLabel() }}</span></td>
                                     <td>{{ number_format($waf['allowed']) }}</td>
                                     <td class="{{ $levelClass(collect($waf['findings'])->firstWhere('key', 'waf_blocked')['level'] ?? null) }}">{{ number_format($waf['blocked']) }}</td>
                                     <td>

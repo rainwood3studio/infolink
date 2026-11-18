@@ -183,3 +183,11 @@ it('all null metrics produce no findings', function () {
     expect((new HealthEvaluator)->evaluateServer(evalMetrics(), journalHistory([1, 2, 3]), []))->toBe([])
         ->and((new HealthEvaluator)->evaluateWaf(['allowed' => null, 'blocked' => null], [], []))->toBe([]);
 });
+
+it('ignores failed units on the ignore list', function () {
+    $ev = app(\App\Domain\Infra\Health\HealthEvaluator::class);
+
+    expect($ev->evaluateServer(evalMetrics(['failed_units' => ['getty@tty1.service']]), [], []))->toBe([])
+        ->and($ev->evaluateServer(evalMetrics(['failed_units' => ['getty@tty1.service', 'apache2.service']]), [], [])[0]->title)
+        ->toBe('failed 服務：apache2.service');
+});

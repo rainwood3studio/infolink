@@ -61,13 +61,15 @@ return [
         'reboot_notice_days' => 14,
         'oom_critical' => 3,
         'docker_dies' => 3,
+        // Failed systemd units that are noise on EC2 (no physical console), never flagged.
+        'ignored_units' => ['getty@tty1.service'],
         'ssh_allowlist' => ['211.72.1.43/32', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '::1'],
         'retention_days' => 90,
         'collect_after' => '06:30',
         'digest_after' => '08:00',
         'digest_until' => '12:00',
         'max_attempts' => 3,
-        'blind_spots' => ['特斯拉LOG', 'Tesla QRCode引導站', 'tesla-oauth-asg', 'asg-tesla-api', 'VPN'],
+        'blind_spots' => ['Tesla QRCode引導站', 'tesla-oauth-asg', 'asg-tesla-api', 'VPN'],
     ],
 
 ];

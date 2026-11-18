@@ -34,7 +34,7 @@ it('renders servers, findings and wafs for the date', function () {
         ->assertSee('disk slow')
         ->assertSee('acl-shop')
         ->assertSee('4,321')
-        ->assertSee('特斯拉LOG')
+        ->assertSee('Tesla QRCode引導站')
         ->assertSee('容器內的 nginx（如 scm-app1）不在 5xx 統計內');
 });
 

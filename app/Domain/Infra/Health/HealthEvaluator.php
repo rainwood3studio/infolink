@@ -87,8 +87,10 @@ class HealthEvaluator
             }
         }
 
-        if (! empty($metrics['failed_units'])) {
-            $findings[] = new Finding('failed_units', FindingLevel::Warning, 'failed 服務：'.implode(',', $metrics['failed_units']), (float) count($metrics['failed_units']));
+        $failedUnits = array_values(array_diff($metrics['failed_units'] ?? [], config('infolink.health.ignored_units', [])));
+
+        if ($failedUnits !== []) {
+            $findings[] = new Finding('failed_units', FindingLevel::Warning, 'failed 服務：'.implode(',', $failedUnits), (float) count($failedUnits));
         }
 
         $reboot = $metrics['reboot_required'] ?? null;
