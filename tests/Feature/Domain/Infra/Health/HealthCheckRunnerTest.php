@@ -190,3 +190,13 @@ it('the job runs the health check once, without retries', function () {
 
     expect($job->tries)->toBe(1)->and($job->timeout)->toBe(600)->and($job->failOnTimeout)->toBeTrue();
 });
+
+it('keeps the scheduled health check and digest off unless HEALTH_CHECK_ENABLED is set', function () {
+    config(['infolink.health.enabled' => false]);
+
+    $events = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())
+        ->filter(fn ($event): bool => str_contains((string) $event->command, 'infolink:health-'));
+
+    expect($events)->toHaveCount(2)
+        ->and($events->contains(fn ($event): bool => $event->filtersPass(app())))->toBeFalse();
+});

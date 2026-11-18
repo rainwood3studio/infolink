@@ -15,6 +15,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 #[Signature('infolink:health-digest {--force : 忽略推播時間窗}')]
 #[Description('Push the daily health digest to the LINE group (once a day, only inside the digest window)')]
@@ -45,7 +46,8 @@ class SendHealthDigest extends Command
             ->where('started_at', '<', $today->addDay());
 
         // A failed push (e.g. LINE 5xx) is retried on the next tick, at most MAX_FAILED_DIGESTS times a day.
-        $alreadySent = (clone $digests)->where('status', SyncStatus::Ok)->exists()
+        // A run left Running crashed mid-send (or is still sending): never retry it, or the same LINE repeats every tick.
+        $alreadySent = (clone $digests)->whereIn('status', [SyncStatus::Ok, SyncStatus::Running])->exists()
             || (clone $digests)->where('status', SyncStatus::Failed)->count() >= self::MAX_FAILED_DIGESTS;
 
         if ($alreadySent) {
@@ -79,22 +81,44 @@ class SendHealthDigest extends Command
         $logs = [];
         $targets = [];
 
-        if ($checkFailed) {
-            $logs[] = $notifier->sendLine($digest->failureText($check));
-            $targets[] = 'personal';
-        }
+        try {
+            // Build everything before the first push, so an error here can never follow a sent message.
+            $text = null;
+            $buildError = null;
 
-        // A partial failure still pushes the group digest when it has something new, with a hint line.
-        if (($text = $digest->build($today, partialFailure: $checkFailed)) !== null) {
-            $stats['findings'] = $digest->countFindings($today);
-            $groupId = config('services.line.group_id') ?: null;
-
-            if ($groupId === null) {
-                Log::warning('LINE_GROUP_ID 未設定，巡檢摘要改送個人');
+            try {
+                if (($text = $digest->build($today, partialFailure: $checkFailed)) !== null) {
+                    $stats['findings'] = $digest->countFindings($today);
+                }
+            } catch (Throwable $e) {
+                report($e);
+                $text = null;
+                $buildError = '❌ 巡檢摘要產生失敗：'.mb_substr($e->getMessage(), 0, 300);
             }
 
-            $targets[] = $groupId === null ? 'personal' : 'group';
-            $logs[] = $notifier->sendLine($text, to: $groupId);
+            if ($checkFailed) {
+                $logs[] = $notifier->sendLine($digest->failureText($check));
+                $targets[] = 'personal';
+            } elseif ($buildError !== null) {
+                $logs[] = $notifier->sendLine($buildError);
+                $targets[] = 'personal';
+            }
+
+            // A partial failure still pushes the group digest when it has something new, with a hint line.
+            if ($text !== null) {
+                $groupId = config('services.line.group_id') ?: null;
+
+                if ($groupId === null) {
+                    Log::warning('LINE_GROUP_ID 未設定，巡檢摘要改送個人');
+                }
+
+                $targets[] = $groupId === null ? 'personal' : 'group';
+                $logs[] = $notifier->sendLine($text, to: $groupId);
+            }
+        } catch (Throwable $e) {
+            $run->update(['status' => SyncStatus::Failed, 'finished_at' => now(), 'stats' => $stats, 'error' => mb_substr($e->getMessage(), 0, 1000)]);
+
+            throw $e;
         }
 
         $failedLogs = collect($logs)->filter(fn (NotificationLog $log): bool => $log->status === NotificationStatus::Failed);

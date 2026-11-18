@@ -21,5 +21,7 @@ Schedule::command('infolink:evaluate-rules')->hourly()->withoutOverlapping();
 Schedule::command('infolink:collect-server-disks')->hourlyAt(15)->withoutOverlapping();
 Schedule::command('infolink:sync-github')->weekdays()->hourlyAt(20)->between('08:00', '21:00')->withoutOverlapping();
 Schedule::command('infolink:sync-github --full')->sundays()->at('03:30')->withoutOverlapping();
-Schedule::command('infolink:health-check')->everyTenMinutes()->between('06:30', '23:59')->withoutOverlapping(30);
-Schedule::command('infolink:health-digest')->everyTenMinutes()->between('08:00', '12:00')->withoutOverlapping();
+Schedule::command('infolink:health-check')->everyTenMinutes()->between('06:30', '23:59')->withoutOverlapping(30)
+    ->when(fn (): bool => (bool) config('infolink.health.enabled'));
+Schedule::command('infolink:health-digest')->everyTenMinutes()->between('08:00', '12:00')->withoutOverlapping()
+    ->when(fn (): bool => (bool) config('infolink.health.enabled'));

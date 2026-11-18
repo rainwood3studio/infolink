@@ -42,6 +42,8 @@ return [
     */
 
     'health' => [
+        // Master switch for the scheduled check + digest (manual commands still work). Off until approved live.
+        'enabled' => (bool) env('HEALTH_CHECK_ENABLED', false),
         'multiplier' => 3,
         'critical_multiplier' => 10,
         'floors' => [

@@ -341,3 +341,30 @@ it('marks the digest run failed when LINE refuses the push', function () {
     expect($run->status)->toBe(SyncStatus::Failed)->and($run->error)->toContain('400')
         ->and(NotificationLog::query()->latest('id')->first()->status)->toBe(NotificationStatus::Failed);
 });
+
+it('never resends after a digest run was left running by a crash', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:20', 'Asia/Taipei'));
+    healthCheckWith([dFinding('critical', 'x')], status: HealthStatus::Critical);
+    failedCheckRuns(3);
+    SyncRun::create(['job' => SyncJob::HealthDigest, 'started_at' => '2026-11-17 08:10:00', 'status' => SyncStatus::Running]);
+
+    $this->artisan('infolink:health-digest')->expectsOutputToContain('今日已推播')->assertSuccessful();
+
+    Http::assertNothingSent();
+});
+
+it('sends one personal error and closes the run when building the digest throws', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:10', 'Asia/Taipei'));
+    SyncRun::create(['job' => SyncJob::HealthCheck, 'started_at' => '2026-11-17 07:00:00', 'finished_at' => '2026-11-17 07:05:00', 'status' => SyncStatus::Ok]);
+    $this->mock(HealthDigest::class, function ($mock) {
+        $mock->shouldReceive('build')->andThrow(new RuntimeException('relation "server_health_checks" does not exist'));
+    });
+
+    $this->artisan('infolink:health-digest')->assertSuccessful();
+    $this->travelTo(CarbonImmutable::parse('2026-11-17 08:20', 'Asia/Taipei'));
+    $this->artisan('infolink:health-digest')->expectsOutputToContain('今日已推播')->assertSuccessful();
+
+    expect(pushedTo())->toBe(['Uuser']);
+    Http::assertSent(fn (Request $request) => str_contains($request->data()['messages'][0]['text'], '❌ 巡檢摘要產生失敗：relation'));
+    expect(SyncRun::latestFor(SyncJob::HealthDigest)->status)->toBe(SyncStatus::Ok);
+});
