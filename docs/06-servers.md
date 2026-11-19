@@ -178,7 +178,23 @@ aws s3 cp s3://scm-db-backup-625240399201/scm/scm-YYYYMMDD-HHMM.sql.gz .
   - 特斯拉LOG：已 986 天沒重開機。
 - 前一天 WAF 封鎖數：tesla-uat-external 30,538 次（還沒有基準可比）、tcsb-www 5,542 次、scm-waf 4,345 次。
 
-## 5. 待辦
+## 5. 2026-11-19 nginx2root 修補紀錄
+
+起因是 nginx2root（CVE-2026-123007 等，HTTP/2 記憶體損壞）。先用 SSM 盤點 18 台機器，再升級下面 5 台。每台都先把 `/etc/nginx` 備份到 `/root/nginx-etc-20261119.tgz`，然後 `nginx -t`，再 `systemctl restart`。升級前後的網站回應碼一致。
+
+| 機器 | 升級前 → 升級後 | 原因 |
+| --- | --- | --- |
+| steppingstone-web（TCSB） | 容器 `nginx:stable-alpine` 1.30.5 → 1.30.7（舊映像標記為 `nginx:backup-20261119-1.30.5`） | HTTP/2 開啟，443 對外全開 |
+| PROD｜電商｜B2C｜管理後台與商品同步站（EC） | 1.30.5 → 1.30.7（nginx.org） | HTTP/2 開啟（443 只開放 4 個 IP） |
+| PROD｜共通｜SSO入口網（EC） | 1.31.8 → 1.31.9（nginx.org） | 版本在受影響範圍內 |
+| PROD｜基建｜APIs｜特斯拉APIs（EC） | 1.24.0-2ubuntu7.19 → 7.20 | resolver＋變數 proxy_pass＋mirror（CVE-2026-123634） |
+| UAT｜開發｜特斯拉APIs（EC） | 1.24.0-2ubuntu7.19 → 7.20 | 同上 |
+
+- Ubuntu 的 7.20 已經 backport 修補：CVE-2026-123007、123633、123634、113425、118899。其他 Ubuntu 1.24 的機器沒開 HTTP/2，可以等下次例行更新。
+- 同一天的 Java4Shell（CVE-2026-114938）：18 台的 CPU 都沒有 AVX-512 VBMI（Intel Skylake／Cascade Lake／Broadwell，或 ARM Graviton），所以觸發不了。之後如果換成 m7i／c7i／m7a 等較新機型，要先把 JDK 升級。
+- 同一天也發現 PHP 版本過舊：react_demo 是 7.4.33、`tesla-api-promotion` 容器是 8.2.28、B2C 主機是 8.2.34。要搭配 11/19 的 PHP 安全版一起處理。
+
+## 6. 待辦
 
 - [x] 第一次完整備份（2026-09-30 09:51 手動執行）：7 分 43 秒，1.5G，已上傳 S3
 - [x] 清理 binlog（2026-09-30）：27 個 26.8G 降到 8 個 7.7G；已用 `SET PERSIST` 把 `binlog_expire_logs_seconds` 改成 604800（7 天）。scm 從 71% 降到 51%
