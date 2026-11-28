@@ -72,4 +72,18 @@ return [
         'blind_spots' => ['Tesla QRCode引導站', 'tesla-oauth-asg', 'asg-tesla-api', 'VPN'],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | AI 經營團隊 (agent team)
+    |--------------------------------------------------------------------------
+    |
+    | Permission level of the AI executives. L0: they may only save_report. L1: they may also raise_insight and
+    | create_action_item (tagged with their agent). Any value other than 'L1' is treated as L0.
+    |
+    */
+
+    'agents' => [
+        'permission' => env('AGENT_TEAM_PERMISSION', 'L0'),
+    ],
+
 ];
