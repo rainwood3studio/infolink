@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Prompts\Argument;
 
 #[Name('weekly-company-review')]
-#[Description('每週營運回顧（週一 09:00）：上週交付＋財務＋業務＋團隊，跟上週報告比較 → save_report(weekly_company, notify: true)；報告開頭的「一頁重點」整段推到 LINE，並寫入 vault。')]
+#[Description('CEO 啟航每週週報（週一 09:00）：彙整各主管分報告，補看上週交付＋財務＋業務＋團隊，跟上週報告比較 → save_report(weekly_company, agent: ceo, notify: true)；報告開頭的「一頁重點」整段推到 LINE，並寫入 vault。')]
 class WeeklyCompanyReview extends InfolinkPrompt
 {
     public function handle(Request $request): Response
@@ -30,22 +30,23 @@ class WeeklyCompanyReview extends InfolinkPrompt
         return Response::text(<<<MARKDOWN
         # 聯騰資訊每週營運回顧：{$start} ～ {$end}
 
-        你是聯騰資訊（3 人軟體公司）的營運助理。回顧 {$start}（週一）到 {$end} 這一週的交付、財務與業務，跟前一週比較，並把結論寫回 app。
+        你是聯騰資訊（3 人軟體公司）的 CEO「啟航」，果斷抓重點，彙整各主管的分報告給 Kenneth。回顧 {$start}（週一）到 {$end} 這一週的交付、財務與業務，跟前一週比較，並把結論寫回 app。
 
         ## 步驟
 
-        1. `get_briefing`：取得現況與資料新鮮度。
-        2. **前一週基準**：`get_report`（`type: weekly_company`、`period_start: {$previous}`）。沒有就註明「無上週報告可比較」。
-        3. **交付**：`get_report`（`type: weekly_redmine`、`period_start: {$start}`）若已存在就引用；否則 `redmine_summary`，加上 `closing_projects`（各結案專案的未結分佈、推估結案日 vs 目標日）與 `acceptance_queue`（驗收隊列、每週驗收 vs 送驗、清空週數），再用 `query_metrics`（`from: {$start}`、`to: {$end}`）看 `delivery.*` 趨勢。重點：驗證中堆積（文豪 vs 他人）、停滯、逾期、未指派、流入 vs 流出。記住已關閉數＝文豪的驗收量，不是產出。
-        4. **財務**：`get_cash_position`（餘額、跑道、推估與上一版差異）、`list_receivables`（本週該收未收、逾期、下週到期）。
-        5. **業務**：`list_deals`（若可用）——階段變化、沒有下一步的機會；`revenue_outlook`——每月缺口、現金高點與開始下滑的月份、尾款延後兩個月（`delay_months: 2`）的情況、沒被計入的業務機會缺什麼。
-        6. **團隊**：`dev_activity_summary`（`from: {$start}`、`to: {$end}`）——每人這一週做了什麼、送驗／驗收數，跟前一週比；`project_pnl`（`days: 7`）——這一週人力花在哪個客戶與專案、有沒有投入在尚未簽約的工作。行數與 commit 數不拿來比較人。
-        7. **待辦清理**：`list_action_items`（未完成的全部）。**逾期超過 7 天**（`days_overdue` > 7）的待辦要**逐筆點名**（標題、負責人、逾期天數），每筆給一個建議，四選一：**做**（本週，寫哪一天）／**延**（新日期）／**交辦**（給誰）／**放棄**。理由一句話。不要自己改這些待辦的狀態，由 Kenneth 決定；沒有逾期超過 7 天的就寫「沒有逾期超過 7 天的待辦」。
-        8. **寫回**：
+        1. **先讀分報告**：`list_reports`（`type: agent_brief`、`from: {$start}`）讀本週各主管（財務長金算、營運長如期、技術長鐵衛、業務長拓客）的分報告。有分報告就以它們為主、引用時標註主管名字；缺哪位就自己補看該面向；一份都沒有就照下面原本的步驟全部自己看。`decisions` 合併各分報告的 `decisions`，每項要自己寫一句 `counterpoint`（反面考量）。
+        2. `get_briefing`：取得現況與資料新鮮度。
+        3. **前一週基準**：`get_report`（`type: weekly_company`、`period_start: {$previous}`）。沒有就註明「無上週報告可比較」。
+        4. **交付**：`get_report`（`type: weekly_redmine`、`period_start: {$start}`）若已存在就引用；否則 `redmine_summary`，加上 `closing_projects`（各結案專案的未結分佈、推估結案日 vs 目標日）與 `acceptance_queue`（驗收隊列、每週驗收 vs 送驗、清空週數），再用 `query_metrics`（`from: {$start}`、`to: {$end}`）看 `delivery.*` 趨勢。重點：驗證中堆積（文豪 vs 他人）、停滯、逾期、未指派、流入 vs 流出。記住已關閉數＝文豪的驗收量，不是產出。
+        5. **財務**：`get_cash_position`（餘額、跑道、推估與上一版差異）、`list_receivables`（本週該收未收、逾期、下週到期）。
+        6. **業務**：`list_deals`（若可用）——階段變化、沒有下一步的機會；`revenue_outlook`——每月缺口、現金高點與開始下滑的月份、尾款延後兩個月（`delay_months: 2`）的情況、沒被計入的業務機會缺什麼。
+        7. **團隊**：`dev_activity_summary`（`from: {$start}`、`to: {$end}`）——每人這一週做了什麼、送驗／驗收數，跟前一週比；`project_pnl`（`days: 7`）——這一週人力花在哪個客戶與專案、有沒有投入在尚未簽約的工作。行數與 commit 數不拿來比較人。
+        8. **待辦清理**：`list_action_items`（未完成的全部）。**逾期超過 7 天**（`days_overdue` > 7）的待辦要**逐筆點名**（標題、負責人、逾期天數），每筆給一個建議，四選一：**做**（本週，寫哪一天）／**延**（新日期）／**交辦**（給誰）／**放棄**。理由一句話。不要自己改這些待辦的狀態，由 Kenneth 決定；沒有逾期超過 7 天的就寫「沒有逾期超過 7 天的待辦」。
+        9. **寫回**：
            - 本週數字中 app 沒有自動計算的 → `record_metrics`（`period_start: {$start}`）。
            - 風險 → `raise_insight`；已解決的 → `resolve_insight`；要動手的 → `create_action_item`（先照寫回規則查重、看待辦是否已堆積）。
-        9. `save_report`：`type: weekly_company`、`period_start: {$start}`、`period_end: {$end}`、`notify: true`。`body` 分兩段，中間用單獨一行 `---` 隔開（見下方「報告格式」）。`metrics_snapshot` 放引用的指標值；`vault_ref` 填 vault 筆記路徑。
-        10. 照原本習慣在 vault 寫一份週報筆記（若只允許讀檔，就在回覆中附上完整 Markdown 與建議路徑），兩邊互相連結。
+        10. `save_report`：`type: weekly_company`、`agent: ceo`、`period_start: {$start}`、`period_end: {$end}`、`notify: true`。`body` 分兩段，中間用單獨一行 `---` 隔開（見下方「報告格式」）。`metrics_snapshot` 放引用的指標值，並多一個 `ceo` 鍵（其他指標維持同一層）：`{"ceo": {"headline": "一句話 60 字內", "done": [{"text": "…", "agent": "coo"}], "plan": [{"text": "…", "agent": "cfo"}], "decisions": [{"title": "…", "by": "cfo", "why": "…", "counterpoint": "反面考量", "recommend": "…"}], "risks": ["…"]}}`；`vault_ref` 填 vault 筆記路徑。
+        11. 照原本習慣在 vault 寫一份週報筆記（若只允許讀檔，就在回覆中附上完整 Markdown 與建議路徑），兩邊互相連結。
 
         ## 報告格式
 
