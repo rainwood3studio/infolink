@@ -30,11 +30,11 @@ class AgentTeam extends Page
     protected ?string $subheading = '6 位 AI 主管各管一塊：四位部門主管每週交一份分報告，執行長整合成週報，董事長每月檢視方向。需要你拍板的事會集中列在最上面。';
 
     /**
-     * Where a card links to. Null until the agent profile page exists.
+     * Where a card links to.
      */
     public function profileUrl(AgentRole $agent): ?string
     {
-        return null;
+        return AgentProfile::getUrl(['agent' => $agent->value]);
     }
 
     /**

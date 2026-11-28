@@ -74,3 +74,28 @@ it('lists only agent-authored activity, newest first', function () {
     expect($activity->first()['url'])->toContain((string) $report->id);
     expect(app(AgentTeam::class)->activity(2))->toHaveCount(2);
 });
+
+it('describes the same week on the CEO card and the summary', function () {
+    Report::factory()->create(['type' => ReportType::WeeklyCompany, 'period_start' => '2026-11-16',
+        'metrics_snapshot' => ['ceo' => ['headline' => '有快照的一週']]]);
+    Report::factory()->create(['type' => ReportType::WeeklyCompany, 'period_start' => '2026-11-23', 'metrics_snapshot' => []]);
+    $team = app(AgentTeam::class);
+
+    expect($team->card(AgentRole::Ceo)['headline'])->toBe('有快照的一週');
+    expect($team->card(AgentRole::Ceo)['report']->is($team->ceoSummary()['report']))->toBeTrue();
+});
+
+it('lists history and one agent’s recent writes only', function () {
+    Report::factory()->create(['type' => ReportType::AgentBrief, 'agent' => 'cfo', 'period_start' => '2026-11-16']);
+    Report::factory()->create(['type' => ReportType::AgentBrief, 'agent' => 'cfo', 'period_start' => '2026-11-23']);
+    Report::factory()->create(['type' => ReportType::AgentBrief, 'agent' => 'coo', 'period_start' => '2026-11-23']);
+    Insight::factory()->create(['agent' => 'cfo', 'title' => 'cfo 的']);
+    Insight::factory()->create(['agent' => 'coo', 'title' => 'coo 的']);
+    $old = Insight::factory()->create(['agent' => 'cfo', 'title' => '很舊']);
+    $old->forceFill(['created_at' => now()->subDays(30)])->save();
+    $team = app(AgentTeam::class);
+
+    expect($team->history(AgentRole::Cfo))->toHaveCount(2)->first()->period_start->toDateString()->toBe('2026-11-23');
+    $titles = $team->writtenBy(AgentRole::Cfo)->pluck('title');
+    expect($titles)->toContain('cfo 的')->not->toContain('coo 的')->not->toContain('很舊');
+});

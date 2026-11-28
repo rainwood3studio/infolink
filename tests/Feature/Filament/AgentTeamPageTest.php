@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ReportType;
+use App\Filament\Pages\AgentProfile;
 use App\Filament\Pages\AgentTeam as AgentTeamPage;
 use App\Models\Report;
 use App\Models\User;
@@ -42,4 +43,9 @@ it('hides the decisions block when there are none and survives a malformed ceo s
         'metrics_snapshot' => ['ceo' => ['headline' => '本週平穩', 'plan' => '亂寫', 'decisions' => 'nope']]]);
 
     Livewire::test(AgentTeamPage::class)->assertOk()->assertSee('本週平穩')->assertDontSee('需要你決定');
+});
+
+it('links every card to the agent profile', function () {
+    Livewire::test(AgentTeamPage::class)
+        ->assertSeeHtml('href="'.AgentProfile::getUrl(['agent' => 'cfo']).'"');
 });

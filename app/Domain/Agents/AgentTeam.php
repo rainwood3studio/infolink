@@ -11,6 +11,7 @@ use App\Mcp\Prompts\CompanyAdvisor;
 use App\Models\ActionItem;
 use App\Models\Insight;
 use App\Models\Report;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -20,32 +21,21 @@ use Illuminate\Support\Collection;
  */
 class AgentTeam
 {
+    /** Everything but the (large) Markdown body. */
+    private const array LIST_COLUMNS = ['id', 'type', 'agent', 'title', 'period_start', 'period_end', 'created_at', 'metrics_snapshot'];
+
     /**
      * @return array{agent: AgentRole, status: ?string, headline: ?string, report: ?Report, cadence: string}
      */
     public function card(AgentRole $agent): array
     {
-        [$type, $key] = match ($agent) {
-            AgentRole::Chairman => [ReportType::BoardMonthly, 'board'],
-            AgentRole::Ceo => [ReportType::WeeklyCompany, 'ceo'],
-            default => [ReportType::AgentBrief, 'brief'],
-        };
-
-        $query = Report::query()->where('type', $type);
-        if (in_array($agent, AgentRole::briefWriters(), true)) {
-            $query->where('agent', $agent);
-        }
-        $report = $query->latest('period_start')->latest('id')->first();
-
-        $data = $report?->metrics_snapshot[$key] ?? null;
-        $data = is_array($data) ? $data : [];
-        $status = $data['status'] ?? null;
-        $headline = $data['headline'] ?? null;
+        $report = $this->latestReport($agent);
+        $data = $this->snapshot($agent, $report);
 
         return [
             'agent' => $agent,
-            'status' => is_string($status) && in_array($status, CompanyAdvisor::STATUSES, true) ? $status : null,
-            'headline' => is_string($headline) && $headline !== '' ? $headline : null,
+            'status' => $data['status'],
+            'headline' => $data['headline'],
             'report' => $report,
             'cadence' => match ($agent) {
                 AgentRole::Chairman => '每月 2 日',
@@ -53,6 +43,76 @@ class AgentTeam
                 default => '每週日 21:00',
             },
         ];
+    }
+
+    /**
+     * The report an agent's card describes (no body loaded). The CEO uses the same lookup as ceoSummary().
+     */
+    public function latestReport(AgentRole $agent): ?Report
+    {
+        if ($agent === AgentRole::Ceo) {
+            return $this->latestCeoReport();
+        }
+
+        return $this->reportQuery($agent)->latest('period_start')->latest('id')->first();
+    }
+
+    /**
+     * Past reports of one agent, newest first (no body loaded).
+     *
+     * @return Collection<int, Report>
+     */
+    public function history(AgentRole $agent, int $limit = 8): Collection
+    {
+        return $this->reportQuery($agent)->latest('period_start')->latest('id')->limit($limit)->get();
+    }
+
+    /**
+     * An agent's brief out of a report snapshot, normalised: unknown shapes and statuses become null / empty.
+     *
+     * @return array{status: ?string, headline: ?string, findings: array<int, string>, recommendations: array<int, string>, decisions: array<int, array<string, mixed>>}
+     */
+    public function snapshot(AgentRole $agent, ?Report $report): array
+    {
+        $key = match ($agent) {
+            AgentRole::Chairman => 'board',
+            AgentRole::Ceo => 'ceo',
+            default => 'brief',
+        };
+        $data = $report?->metrics_snapshot[$key] ?? null;
+        $data = is_array($data) ? $data : [];
+        $strings = fn (mixed $list): array => collect(is_array($list) ? $list : [])
+            ->filter(fn (mixed $line): bool => is_string($line) && $line !== '')->values()->all();
+
+        return [
+            'status' => is_string($data['status'] ?? null) && in_array($data['status'], CompanyAdvisor::STATUSES, true) ? $data['status'] : null,
+            'headline' => is_string($data['headline'] ?? null) && $data['headline'] !== '' ? $data['headline'] : null,
+            'findings' => $strings($data['findings'] ?? null),
+            'recommendations' => $strings($data['recommendations'] ?? null),
+            'decisions' => collect(is_array($data['decisions'] ?? null) ? $data['decisions'] : [])
+                ->filter(fn (mixed $item): bool => is_array($item))->values()->all(),
+        ];
+    }
+
+    /**
+     * @return Builder<Report>
+     */
+    private function reportQuery(AgentRole $agent): Builder
+    {
+        $type = match ($agent) {
+            AgentRole::Chairman => ReportType::BoardMonthly,
+            AgentRole::Ceo => ReportType::WeeklyCompany,
+            default => ReportType::AgentBrief,
+        };
+        $query = Report::query()->select(self::LIST_COLUMNS)->where('type', $type);
+
+        return in_array($agent, AgentRole::briefWriters(), true) ? $query->where('agent', $agent) : $query;
+    }
+
+    private function latestCeoReport(): ?Report
+    {
+        return $this->reportQuery(AgentRole::Ceo)->latest('period_start')->latest('id')->limit(20)->get()
+            ->first(fn (Report $report): bool => is_array($report->metrics_snapshot['ceo'] ?? null));
     }
 
     /**
@@ -72,9 +132,7 @@ class AgentTeam
      */
     public function ceoSummary(): ?array
     {
-        $report = Report::query()->where('type', ReportType::WeeklyCompany)
-            ->latest('period_start')->latest('id')->limit(20)->get()
-            ->first(fn (Report $report): bool => is_array($report->metrics_snapshot['ceo'] ?? null));
+        $report = $this->latestCeoReport();
 
         if ($report === null) {
             return null;
@@ -100,11 +158,34 @@ class AgentTeam
      */
     public function activity(int $limit = 10): Collection
     {
-        $reports = Report::query()->whereNotNull('agent')->latest()->limit($limit)->get()
+        return $this->feed(null, $limit);
+    }
+
+    /**
+     * What one agent wrote into infolink over the last $days days, same shape as activity().
+     *
+     * @return Collection<int, array{when: Carbon, agent: AgentRole, kind: string, title: string, url: ?string}>
+     */
+    public function writtenBy(AgentRole $agent, int $days = 14, int $limit = 20): Collection
+    {
+        return $this->feed($agent, $limit, now()->subDays($days));
+    }
+
+    /**
+     * @return Collection<int, array{when: Carbon, agent: AgentRole, kind: string, title: string, url: ?string}>
+     */
+    private function feed(?AgentRole $agent, int $limit, ?Carbon $since = null): Collection
+    {
+        $scope = fn (Builder $query): Builder => $query
+            ->when($agent, fn (Builder $q) => $q->where('agent', $agent), fn (Builder $q) => $q->whereNotNull('agent'))
+            ->when($since, fn (Builder $q) => $q->where('created_at', '>=', $since))
+            ->latest()->limit($limit);
+
+        $reports = $scope(Report::query()->select(['id', 'title', 'agent', 'created_at']))->get()
             ->map(fn (Report $r): array => $this->row($r, '報告', $r->title, ReportResource::getUrl('view', ['record' => $r])));
-        $insights = Insight::query()->whereNotNull('agent')->latest()->limit($limit)->get()
+        $insights = $scope(Insight::query()->select(['id', 'title', 'agent', 'created_at']))->get()
             ->map(fn (Insight $i): array => $this->row($i, '注意事項', $i->title, InsightResource::getUrl('view', ['record' => $i])));
-        $items = ActionItem::query()->whereNotNull('agent')->latest()->limit($limit)->get()
+        $items = $scope(ActionItem::query()->select(['id', 'title', 'agent', 'created_at']))->get()
             ->map(fn (ActionItem $a): array => $this->row($a, '待辦', $a->title, ActionItemResource::getUrl('edit', ['record' => $a])));
 
         return $reports->concat($insights)->concat($items)->sortByDesc('when')->take($limit)->values();

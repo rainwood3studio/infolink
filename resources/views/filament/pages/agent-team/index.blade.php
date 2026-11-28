@@ -11,6 +11,8 @@
         .at-muted { opacity: 0.65; }
         .at-link { color: inherit; text-decoration: none; }
         .at-link:hover { text-decoration: underline; }
+        a.at-card:focus-visible { outline: 2px solid var(--primary-500); outline-offset: 4px; border-radius: 0.5rem; }
+        .at-wrap { overflow-wrap: anywhere; }
         .at-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; border-radius: 9999px; color: #fff; font-weight: 700; }
         .at-plan { counter-reset: at; display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
         .at-plan li { counter-increment: at; display: flex; gap: 0.75rem; align-items: baseline; font-size: 0.9375rem; }
@@ -37,7 +39,7 @@
             <x-slot name="description">{{ $summary['report']->period_start->format('Y-m-d') }} 的週報</x-slot>
             <div style="display: flex; flex-direction: column; gap: 1rem;">
                 @if ($summary['headline'] !== '')
-                    <div style="font-size: 1.0625rem; font-weight: 600; line-height: 1.5;">{{ $summary['headline'] }}</div>
+                    <div class="at-wrap" style="font-size: 1.0625rem; font-weight: 600; line-height: 1.5;">{{ $summary['headline'] }}</div>
                 @endif
 
                 @if ($summary['plan'] !== [])
@@ -75,7 +77,7 @@
                         $tag = $url ? 'a' : 'div';
                     @endphp
                     <x-filament::section compact wire:key="team-card-{{ $agent->value }}">
-                        <{{ $tag }} @if ($url) href="{{ $url }}" @endif class="at-link" style="display: flex; flex-direction: column; gap: 0.75rem;">
+                        <{{ $tag }} @if ($url) href="{{ $url }}" @endif class="at-link {{ $url ? 'at-card' : '' }}" style="display: flex; flex-direction: column; gap: 0.75rem;">
                             <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
                                 <span style="display: inline-flex; align-items: center; gap: 0.75rem;">
                                     <span class="at-avatar" style="background: {{ $agent->hex() }};">{{ $agent->initial() }}</span>
@@ -90,7 +92,7 @@
                                     <x-filament::badge color="gray" size="sm">{{ $card['report'] ? '沒有評估' : '尚未報告' }}</x-filament::badge>
                                 @endif
                             </div>
-                            <div style="font-size: 0.9375rem; line-height: 1.5;">{{ $card['headline'] ?? ($card['report'] ? '這份報告沒有一句話結論。' : '還沒有交出報告。') }}</div>
+                            <div class="at-wrap" style="font-size: 0.9375rem; line-height: 1.5;">{{ $card['headline'] ?? ($card['report'] ? '這份報告沒有一句話結論。' : '還沒有交出報告。') }}</div>
                             <div class="at-muted" style="font-size: 0.75rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 0.75rem;">
                                 <span>{{ $card['cadence'] }}</span>
                                 <span>{{ $card['report'] ? '上次報告 '.$card['report']->period_start->format('m/d') : '尚未報告' }}</span>
@@ -112,9 +114,9 @@
                         <span style="font-weight: 600;">{{ $row['agent']->personName() }}</span>
                         <x-filament::badge color="gray" size="sm">{{ $row['kind'] }}</x-filament::badge>
                         @if ($row['url'])
-                            <a href="{{ $row['url'] }}" class="at-link">{{ $row['title'] }}</a>
+                            <a href="{{ $row['url'] }}" class="at-link at-wrap">{{ $row['title'] }}</a>
                         @else
-                            <span>{{ $row['title'] }}</span>
+                            <span class="at-wrap">{{ $row['title'] }}</span>
                         @endif
                     </div>
                 @endforeach
