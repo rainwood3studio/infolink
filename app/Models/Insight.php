@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\AgentRole;
 use App\Enums\Category;
 use App\Enums\InsightKind;
 use App\Enums\InsightSeverity;
@@ -20,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
  * Something worth knowing (risk, anomaly, reminder...). Deduplicated by `fingerprint` while unresolved.
  */
 #[ObservedBy(InsightObserver::class)]
-#[Fillable(['kind', 'severity', 'category', 'title', 'body', 'evidence', 'fingerprint', 'status', 'first_seen_at', 'last_seen_at', 'resolved_at', 'notified_at', 'expires_at'])]
+#[Fillable(['kind', 'severity', 'category', 'title', 'body', 'evidence', 'fingerprint', 'status', 'first_seen_at', 'last_seen_at', 'resolved_at', 'notified_at', 'expires_at', 'agent'])]
 class Insight extends Model
 {
     /** @use HasFactory<InsightFactory> */
@@ -37,6 +38,7 @@ class Insight extends Model
             'kind' => InsightKind::class,
             'severity' => InsightSeverity::class,
             'category' => Category::class,
+            'agent' => AgentRole::class,
             'evidence' => 'array',
             'status' => InsightStatus::class,
             'first_seen_at' => 'datetime',

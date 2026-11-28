@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ActionItemPriority;
 use App\Enums\ActionItemStatus;
+use App\Enums\AgentRole;
 use App\Models\Concerns\HasSource;
 use Database\Factories\ActionItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 /**
  * Something that needs doing (as opposed to an Insight, which is something to know).
  */
-#[Fillable(['title', 'detail', 'priority', 'status', 'due_on', 'owner', 'related_type', 'related_id', 'completed_at'])]
+#[Fillable(['title', 'detail', 'priority', 'status', 'due_on', 'owner', 'related_type', 'related_id', 'completed_at', 'agent'])]
 class ActionItem extends Model
 {
     /** @use HasFactory<ActionItemFactory> */
@@ -31,6 +32,7 @@ class ActionItem extends Model
         return [
             'priority' => ActionItemPriority::class,
             'status' => ActionItemStatus::class,
+            'agent' => AgentRole::class,
             'due_on' => 'date',
             'completed_at' => 'datetime',
         ];
