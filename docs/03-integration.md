@@ -160,6 +160,12 @@ AI 分析跑在**主機**上（launchd），不在容器裡：Claude CLI 的登�
 | AI 顧問分析 | 週一～五 08:55 | 六個面向（現金與收款、收入展望與業務、結案專案、驗收與交付流程、團隊產出、待辦／資料／系統）逐一呼叫工具 → 每個面向的燈號與一句話、最重要的三件事、現況／要注意／建議 → `save_report(type: advisor)`；顯示在「AI 顧問」頁。不建立 insight／待辦（那是每日簡報的工作） |
 | 每週營運回顧 | 週一 09:00 | 上週交付＋財務＋業務＋團隊，跟上週報告比較 → `save_report(type: weekly_company, notify: true)`，並寫入 vault。報告開頭的「一頁重點」（`---` 之前：現金與收款／結案專案／驗收隊列／每人產出／本週三件事）整段轉純文字推到 LINE |
 | 月結 | 每月 2 日 09:00 | 月度財務指標、推估準確度（上月推估 vs 實際） |
+| AI 經營團隊分報告（opt-in） | 週日 21:00 | `scripts/agent-team.sh` 依序跑金算 cfo、如期 coo、鐵衛 cto、拓客 cso 四個 `agent-brief`（引數 `week` = 當天，prompt 會對齊到該週週一），各自 `save_report(type: agent_brief, agent: <x>)`；一位失敗不擋下一位。隔天週一的每週營運回顧（啟航 CEO）會讀這四份分報告 |
+| 董事會月報（opt-in） | 每月 2 日 09:30 | `claude-analysis.sh board-monthly`（`month` = 上個月）→ 董事長鎮遠 `save_report(type: board_monthly)`；晚月結 30 分鐘，讀得到月結結果 |
+
+**AI 經營團隊排程是 opt-in**：`scripts/install-launchd.sh` 預設不安裝上面兩列；要加 `--with-agent-team`（`--uninstall` 一律移除全部七個）。上線前先手動跑一次看品質：`bash scripts/claude-analysis.sh agent-brief cfo`（要先 `php artisan migrate`）；`--dry-run` 只印 prompt、不花錢。
+
+**權限開關**：`.env` 的 `AGENT_TEAM_PERMISSION`（`config('infolink.agents.permission')`），預設 `L0`＝主管只能 `save_report`；改成 `L1` 才另可 `raise_insight`／`create_action_item`（帶 `agent`）。建議先 L0 跑兩週評估再升。改完要重啟 app／queue 容器才生效。
 
 **執行方式**（`~/Library/LaunchAgents/tw.infolink.daily-brief.plist` 呼叫腳本）：
 

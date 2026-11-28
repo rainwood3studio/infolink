@@ -1,13 +1,16 @@
 #!/bin/bash
 # Install (or remove) the INFOLINK scheduled-analysis launchd agents (docs/03-integration.md §5).
 #
-# Usage: scripts/install-launchd.sh             install / reinstall all agents (idempotent)
-#        scripts/install-launchd.sh --uninstall  unload and remove them
+# Usage: scripts/install-launchd.sh                      install / reinstall the five default agents (idempotent)
+#        scripts/install-launchd.sh --with-agent-team    also install the two opt-in AI team agents
+#        scripts/install-launchd.sh --uninstall          unload and remove all seven (default + AI team)
 #
 # Agents: tw.infolink.daily-brief (Mon–Fri 08:30), tw.infolink.dev-review (Mon–Fri 08:45),
 #         tw.infolink.advisor (Mon–Fri 08:55),
 #         tw.infolink.weekly-review (Mon 09:00),
 #         tw.infolink.month-end (day 2, 09:00). All call scripts/claude-analysis.sh.
+# Opt-in (only with --with-agent-team): tw.infolink.agent-team (Sun 21:00, scripts/agent-team.sh runs the cfo/coo/cto/cso
+#         briefs), tw.infolink.board-monthly (day 2, 09:30, claude-analysis.sh board-monthly).
 
 set -euo pipefail
 
@@ -17,6 +20,7 @@ AGENTS_DIR="${HOME}/Library/LaunchAgents"
 LOG_DIR="${HOME}/Library/Logs/infolink"
 DOMAIN="gui/$(id -u)"
 LABELS=(tw.infolink.daily-brief tw.infolink.dev-review tw.infolink.advisor tw.infolink.weekly-review tw.infolink.month-end)
+TEAM_LABELS=(tw.infolink.agent-team tw.infolink.board-monthly)
 
 bootout() {
     local label="$1"
@@ -28,7 +32,7 @@ bootout() {
 
 case "${1:-}" in
     --uninstall)
-        for label in "${LABELS[@]}"; do
+        for label in "${LABELS[@]}" "${TEAM_LABELS[@]}"; do
             bootout "$label"
             rm -f "${AGENTS_DIR}/${label}.plist"
         done
@@ -36,11 +40,12 @@ case "${1:-}" in
         exit 0
         ;;
     "") ;;
-    *) echo "usage: $0 [--uninstall]" >&2; exit 2 ;;
+    --with-agent-team) LABELS+=("${TEAM_LABELS[@]}") ;;
+    *) echo "usage: $0 [--with-agent-team|--uninstall]" >&2; exit 2 ;;
 esac
 
 mkdir -p "$AGENTS_DIR" "$LOG_DIR"
-chmod +x "${SCRIPT_DIR}/claude-analysis.sh"
+chmod +x "${SCRIPT_DIR}/claude-analysis.sh" "${SCRIPT_DIR}/agent-team.sh"
 
 for label in "${LABELS[@]}"; do
     src="${SRC_DIR}/${label}.plist"

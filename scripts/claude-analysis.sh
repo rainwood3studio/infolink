@@ -1,7 +1,12 @@
 #!/bin/bash
 # Scheduled Claude analysis for the INFOLINK ops hub (docs/03-integration.md §5, §6).
 #
-# Usage: scripts/claude-analysis.sh [--dry-run] <daily-brief|dev-activity-review|company-advisor|weekly-company-review|month-end-finance>
+# Usage: scripts/claude-analysis.sh [--dry-run] <daily-brief|dev-activity-review|company-advisor|weekly-company-review|month-end-finance|board-monthly>
+#        scripts/claude-analysis.sh [--dry-run] agent-brief <cfo|coo|cto|cso>
+#
+# `agent-brief` needs the executive as a second positional argument (week = today; the prompt normalises it to
+# Monday); its log and lock are per executive (agent-brief-<agent>). `board-monthly` covers last month. Both belong
+# to the opt-in AI team schedules (scripts/agent-team.sh, install-launchd.sh --with-agent-team).
 #
 # Flow: lock → make sure the app is up (start Docker/compose if not) → fetch the MCP prompt text from the app
 # (prompts/get, which also proves the MCP token works before any tokens are spent) → run `claude -p` inside the
@@ -38,20 +43,38 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 
 # --- arguments -------------------------------------------------------------------------------------------------
 
+USAGE="usage: $0 [--dry-run] <daily-brief|dev-activity-review|company-advisor|weekly-company-review|month-end-finance|board-monthly>
+       $0 [--dry-run] agent-brief <cfo|coo|cto|cso>"
+
 DRY_RUN=0
 JOB=""
+AGENT=""
 for arg in "$@"; do
     case "$arg" in
         --dry-run) DRY_RUN=1 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
-        daily-brief|dev-activity-review|company-advisor|weekly-company-review|month-end-finance) JOB="$arg" ;;
-        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        daily-brief|dev-activity-review|company-advisor|weekly-company-review|month-end-finance|board-monthly|agent-brief)
+            [[ -z "$JOB" ]] || { echo "unknown argument: $arg" >&2; exit 2; }
+            JOB="$arg" ;;
+        *)
+            # Second positional argument: only agent-brief takes one (its executive).
+            if [[ "$JOB" == "agent-brief" && -z "$AGENT" ]]; then AGENT="$arg"; else echo "unknown argument: $arg" >&2; exit 2; fi ;;
     esac
 done
 if [[ -z "$JOB" ]]; then
-    echo "usage: $0 [--dry-run] <daily-brief|dev-activity-review|company-advisor|weekly-company-review|month-end-finance>" >&2
+    echo "$USAGE" >&2
     exit 2
 fi
+if [[ "$JOB" == "agent-brief" ]]; then
+    case "$AGENT" in
+        cfo|coo|cto|cso) ;;
+        *) echo "agent-brief needs an executive: cfo|coo|cto|cso (got: ${AGENT:-none})" >&2; echo "$USAGE" >&2; exit 2 ;;
+    esac
+fi
+
+# Prompt name sent to prompts/get stays JOB; log/lock names are per executive so the four briefs never share a lock.
+PROMPT_NAME="$JOB"
+[[ "$JOB" == "agent-brief" ]] && JOB="agent-brief-${AGENT}"
 
 mkdir -p "$LOG_DIR"
 LOG_FILE="${LOG_DIR}/${JOB}.log"
@@ -170,6 +193,15 @@ case "$JOB" in
         PROMPT_ARGS="{\"month\":\"$(date -v1d -v-1m '+%Y-%m')\"}"
         PERIOD_DESC="上個月（$(date -v1d -v-1m '+%Y-%m')）"
         ;;
+    board-monthly)
+        PROMPT_ARGS="{\"month\":\"$(date -v1d -v-1m '+%Y-%m')\"}"
+        PERIOD_DESC="上個月（$(date -v1d -v-1m '+%Y-%m')）董事會月報"
+        ;;
+    agent-brief-*)
+        # Today; the prompt resolves it to that week's Monday (Sunday 21:00 run covers Mon–Sun ending today).
+        PROMPT_ARGS="{\"agent\":\"${AGENT}\",\"week\":\"$(date '+%Y-%m-%d')\"}"
+        PERIOD_DESC="本週（至 $(date '+%Y-%m-%d')）${AGENT} 分報告"
+        ;;
 esac
 
 # --- 3. tool allowlist -----------------------------------------------------------------------------------------
@@ -204,7 +236,7 @@ fi
 [[ -n "$MCP_AUTH" ]] || fail "找不到 infolink MCP token（~/.claude.json 或 INFOLINK_MCP_TOKEN），簡報未產生"
 [[ "$MCP_AUTH" == Bearer\ * ]] || MCP_AUTH="Bearer ${MCP_AUTH}"
 
-REQUEST="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"prompts/get\",\"params\":{\"name\":\"${JOB}\",\"arguments\":${PROMPT_ARGS}}}"
+REQUEST="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"prompts/get\",\"params\":{\"name\":\"${PROMPT_NAME}\",\"arguments\":${PROMPT_ARGS}}}"
 RESPONSE_FILE="${WORK_DIR}/prompt.json"
 http_code="$(curl -sS --max-time 30 -o "$RESPONSE_FILE" -w '%{http_code}' "$MCP_URL" \
     -H "Authorization: ${MCP_AUTH}" \
@@ -223,7 +255,7 @@ print("\n\n".join(m["content"]["text"] for m in msgs if m.get("content", {}).get
 ' "$RESPONSE_FILE" 2>>"$LOG_FILE")" || fail "無法解析 ${JOB} prompt，簡報未產生"
 [[ -n "$PROMPT_BODY" ]] || fail "${JOB} prompt 是空的，簡報未產生"
 
-INSTRUCTION="這是 launchd 排程的無人值守執行，期間：${PERIOD_DESC}，沒有人會回答問題。以下是 infolink MCP 的 \`${JOB}\` prompt（由排程腳本透過 prompts/get 取得，引數 ${PROMPT_ARGS}）。請完整照著做，所有結論透過 infolink MCP 工具寫回 app，不要停下來問問題；工具被拒絕時就跳過並在報告與回覆中註明。${VAULT_NOTE}
+INSTRUCTION="這是 launchd 排程的無人值守執行，期間：${PERIOD_DESC}，沒有人會回答問題。以下是 infolink MCP 的 \`${PROMPT_NAME}\` prompt（由排程腳本透過 prompts/get 取得，引數 ${PROMPT_ARGS}）。請完整照著做，所有結論透過 infolink MCP 工具寫回 app，不要停下來問問題；工具被拒絕時就跳過並在報告與回覆中註明。${VAULT_NOTE}
 
 最後的回覆第一行請用一句話（60 字內）總結，供 macOS 通知顯示。
 
