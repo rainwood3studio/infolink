@@ -2,6 +2,7 @@
 
 use App\Enums\ActionItemPriority;
 use App\Enums\ActionItemStatus;
+use App\Enums\AgentRole;
 use App\Enums\InsightSeverity;
 use App\Enums\Source;
 use App\Mcp\Servers\InfolinkServer;
@@ -108,4 +109,20 @@ test('update_action_item finds items by external key and validates', function ()
     InfolinkServer::actingAs(mcpUser(['write']))
         ->tool(UpdateActionItem::class, ['external_key' => 'collect:長照'])
         ->assertHasErrors(['Nothing to update']);
+});
+
+it('records the agent on action items', function () {
+    InfolinkServer::actingAs(mcpUser(['write']))
+        ->tool(CreateActionItem::class, ['title' => '無代理', 'agent' => null])
+        ->assertOk();
+    expect(ActionItem::query()->sole()->agent)->toBeNull();
+
+    InfolinkServer::actingAs(mcpUser(['write']))
+        ->tool(CreateActionItem::class, ['title' => '追料', 'agent' => 'coo'])
+        ->assertOk();
+    expect(ActionItem::query()->where('title', '追料')->sole()->agent)->toBe(AgentRole::Coo);
+
+    InfolinkServer::actingAs(mcpUser(['write']))
+        ->tool(CreateActionItem::class, ['title' => 'x', 'agent' => 'cmo'])
+        ->assertHasErrors(['chairman, ceo, cfo, coo, cto, cso']);
 });

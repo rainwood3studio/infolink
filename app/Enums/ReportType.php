@@ -17,6 +17,8 @@ enum ReportType: string implements HasColor, HasLabel
     case DevReview = 'dev_review';
     case Advisor = 'advisor';
     case Adhoc = 'adhoc';
+    case AgentBrief = 'agent_brief';
+    case BoardMonthly = 'board_monthly';
 
     public function getLabel(): string
     {
@@ -28,6 +30,8 @@ enum ReportType: string implements HasColor, HasLabel
             self::DevReview => '開發活動分析',
             self::Advisor => 'AI 顧問分析',
             self::Adhoc => '臨時分析',
+            self::AgentBrief => '主管分報告',
+            self::BoardMonthly => '董事會月報',
         };
     }
 
@@ -41,6 +45,8 @@ enum ReportType: string implements HasColor, HasLabel
             self::DevReview => 'info',
             self::Advisor => 'primary',
             self::Adhoc => 'gray',
+            self::AgentBrief => 'warning',
+            self::BoardMonthly => 'success',
         };
     }
 }

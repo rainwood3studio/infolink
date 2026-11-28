@@ -1,8 +1,11 @@
 <?php
 
+use App\Enums\AgentRole;
 use App\Enums\ReportType;
 use App\Enums\Source;
 use App\Mcp\Servers\InfolinkServer;
+use App\Mcp\Tools\GetReport;
+use App\Mcp\Tools\ListReports;
 use App\Mcp\Tools\SaveReport;
 use App\Models\Report;
 
@@ -62,4 +65,62 @@ test('save_report validates input with actionable messages', function () {
     InfolinkServer::actingAs(mcpUser(['write']))
         ->tool(SaveReport::class, ['type' => 'weekly', 'title' => 'x', 'metrics_snapshot' => 'cash 1m'])
         ->assertHasErrors(['type must be one of: daily_brief', 'Pass `period_start`', 'Pass the report `body`', 'metrics_snapshot must be a JSON object']);
+});
+
+it('keeps one agent brief per agent per week', function () {
+    $tool = fn (string $agent, string $body) => InfolinkServer::actingAs(mcpUser(['read', 'write']))
+        ->tool(SaveReport::class, ['type' => 'agent_brief', 'agent' => $agent, 'period_start' => '2026-11-26', 'title' => 't', 'body' => $body]);
+    $tool('cfo', 'v1')->assertOk();
+    $tool('coo', 'coo')->assertOk();
+    $tool('cfo', 'v2')->assertOk();
+
+    expect(Report::where('type', 'agent_brief')->count())->toBe(2);
+    expect(Report::where('agent', 'cfo')->sole())
+        ->body->toBe('v2')
+        ->period_start->toDateString()->toBe('2026-11-23')
+        ->external_key->toBe('agent_brief:cfo:2026-11-23');
+});
+
+it('requires a known agent for agent briefs', function (array $args, string $message) {
+    InfolinkServer::actingAs(mcpUser(['read', 'write']))
+        ->tool(SaveReport::class, ['type' => 'agent_brief', 'period_start' => '2026-11-23', 'title' => 't', 'body' => 'b', ...$args])
+        ->assertHasErrors([$message]);
+})->with([
+    'missing' => [[], 'agent'],
+    'unknown' => [['agent' => 'cmo'], 'chairman, ceo, cfo, coo, cto, cso'],
+]);
+
+it('normalises board_monthly to the 1st and keeps other keys unchanged', function () {
+    InfolinkServer::actingAs(mcpUser(['write']))
+        ->tool(SaveReport::class, ['type' => 'board_monthly', 'agent' => 'chairman', 'period_start' => '2026-11-18', 'title' => 't', 'body' => 'b'])
+        ->assertOk();
+    InfolinkServer::actingAs(mcpUser(['write']))
+        ->tool(SaveReport::class, ['type' => 'weekly_company', 'agent' => 'ceo', 'period_start' => '2026-11-26', 'title' => 't', 'body' => 'b'])
+        ->assertOk();
+
+    $board = Report::where('type', 'board_monthly')->sole();
+    expect($board->period_start->toDateString())->toBe('2026-11-01')
+        ->and($board->period_end->toDateString())->toBe('2026-11-30')
+        ->and($board->agent)->toBe(AgentRole::Chairman)
+        ->and($board->external_key)->toBe('board_monthly:2026-11-01')
+        ->and(Report::where('type', 'weekly_company')->sole()->external_key)->toBe('weekly_company:2026-11-23');
+});
+
+it('filters and presents reports by agent', function () {
+    foreach (['cfo', 'coo'] as $agent) {
+        InfolinkServer::actingAs(mcpUser(['write']))
+            ->tool(SaveReport::class, ['type' => 'agent_brief', 'agent' => $agent, 'period_start' => '2026-11-23', 'title' => $agent, 'body' => 'b'])
+            ->assertOk();
+    }
+
+    InfolinkServer::actingAs(mcpUser(['read']))
+        ->tool(ListReports::class, ['agent' => 'cfo'])
+        ->assertOk()
+        ->assertSee(['"returned":1', '"agent":"cfo"'])
+        ->assertDontSee('"agent":"coo"');
+
+    InfolinkServer::actingAs(mcpUser(['read']))
+        ->tool(GetReport::class, ['id' => Report::where('agent', 'coo')->value('id')])
+        ->assertOk()
+        ->assertSee('"agent":"coo"');
 });

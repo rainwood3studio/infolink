@@ -158,6 +158,7 @@ trait PresentsRecords
             'period_end' => static::date($report->period_end),
             'excerpt' => static::excerpt($report->body),
             'created_at' => static::dateTime($report->created_at),
+            'agent' => $report->agent?->value,
         ];
     }
 

@@ -51,6 +51,7 @@ class GetReport extends ReadTool
         return Response::json([
             'id' => $report->id,
             'type' => $report->type->value,
+            'agent' => $report->agent?->value,
             'title' => $report->title,
             'period_start' => static::date($report->period_start),
             'period_end' => static::date($report->period_end),

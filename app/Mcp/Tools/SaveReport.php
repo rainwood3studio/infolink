@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Domain\Reports\ReportService;
+use App\Enums\AgentRole;
 use App\Enums\ReportType;
 use App\Mcp\Tools\Concerns\WriteToolHelpers;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -14,7 +15,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('save_report')]
-#[Description('Save a narrative report (Markdown) with the metric values it cites. Periodic types (daily_brief, dev_review, advisor, weekly_redmine, weekly_company, monthly_finance) are one per period: period_start is normalised (weekly → Monday, monthly → 1st) and saving again for the same type + period overwrites the report. adhoc reports are upserted by external_key when given, otherwise always new. notify=true asks the app to push a summary (the app decides channel and dedup).')]
+#[Description('Save a narrative report (Markdown) with the metric values it cites. Periodic types (daily_brief, dev_review, advisor, weekly_redmine, weekly_company, monthly_finance, agent_brief, board_monthly) are one per period: period_start is normalised (weekly/agent_brief → Monday, monthly/board_monthly → 1st; agent_brief is one per agent per week) and saving again for the same type + period overwrites the report. adhoc reports are upserted by external_key when given, otherwise always new. notify=true asks the app to push a summary (the app decides channel and dedup).')]
 class SaveReport extends WriteTool
 {
     use WriteToolHelpers;
@@ -27,6 +28,7 @@ class SaveReport extends WriteTool
 
         $validated = $request->validate([
             'type' => ['required', Rule::in(self::enumValues(ReportType::class))],
+            'agent' => [Rule::requiredIf($request->get('type') === ReportType::AgentBrief->value), 'nullable', Rule::in(self::enumValues(AgentRole::class))],
             'period_start' => ['required', 'date_format:Y-m-d'],
             'period_end' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:period_start'],
             'title' => ['required', 'string', 'max:255'],
@@ -38,6 +40,8 @@ class SaveReport extends WriteTool
         ], [
             'type.required' => 'Pass `type`: one of '.implode(', ', self::enumValues(ReportType::class)).'.',
             'type.in' => 'type must be one of: '.implode(', ', self::enumValues(ReportType::class)).'.',
+            'agent.required' => 'type=agent_brief needs `agent`: one of '.implode(', ', self::enumValues(AgentRole::class)).'.',
+            'agent.in' => 'agent must be one of: '.implode(', ', self::enumValues(AgentRole::class)).'.',
             'period_start.required' => 'Pass `period_start` (YYYY-MM-DD): the day, the Monday of the week, or the 1st of the month the report covers.',
             'body.required' => 'Pass the report `body` as Markdown.',
             'metrics_snapshot.array' => 'metrics_snapshot must be a JSON object of the metric values the report cites, e.g. {"cash.balance": 1072776}.',
@@ -52,6 +56,7 @@ class SaveReport extends WriteTool
             'result' => $report->wasRecentlyCreated ? 'created' : 'updated',
             'id' => $report->id,
             'type' => $report->type->value,
+            'agent' => $report->agent?->value,
             'period_start' => $report->period_start->toDateString(),
             'period_end' => $report->period_end?->toDateString(),
             'external_key' => $report->external_key,
@@ -66,6 +71,7 @@ class SaveReport extends WriteTool
     {
         return [
             'type' => $schema->string()->enum(self::enumValues(ReportType::class))->required(),
+            'agent' => $schema->string()->enum(self::enumValues(AgentRole::class))->description('Which AI agent wrote it. Required for type=agent_brief (one brief per agent per week).'),
             'period_start' => $schema->string()->format('date')->description('YYYY-MM-DD; normalised to Monday (weekly) or the 1st (monthly).')->required(),
             'period_end' => $schema->string()->format('date')->description('Defaults to the end of the day/week/month.'),
             'title' => $schema->string()->required(),

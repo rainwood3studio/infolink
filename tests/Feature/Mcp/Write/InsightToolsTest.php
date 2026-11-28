@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AgentRole;
 use App\Enums\InsightSeverity;
 use App\Enums\InsightStatus;
 use App\Enums\Source;
@@ -106,4 +107,19 @@ test('resolve_insight needs an identifier, a note, and an existing insight', fun
     InfolinkServer::actingAs(mcpUser(['write']))
         ->tool(ResolveInsight::class, ['fingerprint' => 'cash-low:2030-01', 'note' => 'x'])
         ->assertHasErrors(['No insight with fingerprint [cash-low:2030-01]']);
+});
+
+it('records the agent on insights, and refreshes it on re-raise', function () {
+    InfolinkServer::actingAs(mcpUser(['write']))->tool(RaiseInsight::class, mcpWriteOverdueInsight())->assertOk();
+    expect(Insight::query()->sole()->agent)->toBeNull();
+
+    InfolinkServer::actingAs(mcpUser(['write']))->tool(RaiseInsight::class, mcpWriteOverdueInsight(['agent' => 'cfo']))->assertOk();
+    expect(Insight::query()->sole()->agent)->toBe(AgentRole::Cfo);
+
+    InfolinkServer::actingAs(mcpUser(['write']))->tool(RaiseInsight::class, mcpWriteOverdueInsight(['fingerprint' => 'cash-low:2026-11', 'agent' => 'cfo']))->assertOk();
+    expect(Insight::query()->where('fingerprint', 'cash-low:2026-11')->sole()->agent)->toBe(AgentRole::Cfo);
+
+    InfolinkServer::actingAs(mcpUser(['write']))
+        ->tool(RaiseInsight::class, mcpWriteOverdueInsight(['agent' => 'cmo']))
+        ->assertHasErrors(['chairman, ceo, cfo, coo, cto, cso']);
 });

@@ -23,7 +23,7 @@ class InsightService
      *
      * @var list<string>
      */
-    protected const array REFRESHABLE = ['kind', 'category', 'title', 'body', 'evidence', 'severity', 'expires_at', 'vault_ref', 'notes'];
+    protected const array REFRESHABLE = ['kind', 'category', 'title', 'body', 'evidence', 'severity', 'expires_at', 'vault_ref', 'notes', 'agent'];
 
     public function __construct(protected ActionItemService $actionItems) {}
 

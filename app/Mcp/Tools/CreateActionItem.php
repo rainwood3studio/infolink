@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Domain\Insights\InsightService;
 use App\Domain\Work\ActionItemService;
 use App\Enums\ActionItemPriority;
+use App\Enums\AgentRole;
 use App\Mcp\Tools\Concerns\WriteToolHelpers;
 use App\Models\ActionItem;
 use App\Models\Insight;
@@ -40,8 +41,10 @@ class CreateActionItem extends WriteTool
             'insight_fingerprint' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
             'vault_ref' => ['nullable', 'string', 'max:255'],
+            'agent' => ['nullable', Rule::in(self::enumValues(AgentRole::class))],
         ], [
             'title.required_without_all' => 'Pass a `title` (an imperative, e.g. 催收長照期中款), or link an insight to inherit its title.',
+            'agent.in' => 'agent must be one of: '.implode(', ', self::enumValues(AgentRole::class)).'.',
             'priority.in' => 'priority must be p1, p2 or p3.',
             'due_on.date_format' => 'due_on must be YYYY-MM-DD.',
         ]);
@@ -52,7 +55,7 @@ class CreateActionItem extends WriteTool
             return Response::error($insight);
         }
 
-        $attributes = array_intersect_key($validated, array_flip(['title', 'detail', 'priority', 'due_on', 'owner', 'notes', 'vault_ref']));
+        $attributes = array_intersect_key($validated, array_flip(['title', 'detail', 'priority', 'due_on', 'owner', 'notes', 'vault_ref', 'agent']));
         $title = $attributes['title'] ?? $insight?->title;
         $attributes['external_key'] = filled($validated['external_key'] ?? null)
             ? $validated['external_key']
@@ -98,6 +101,7 @@ class CreateActionItem extends WriteTool
             'id' => $actionItem->id,
             'external_key' => $actionItem->external_key,
             'title' => $actionItem->title,
+            'agent' => $actionItem->agent?->value,
             'detail' => $actionItem->detail,
             'priority' => $actionItem->priority?->value,
             'status' => $actionItem->status?->value,
@@ -126,6 +130,7 @@ class CreateActionItem extends WriteTool
             'insight_fingerprint' => $schema->string()->description('Alternative to insight_id.'),
             'notes' => $schema->string(),
             'vault_ref' => $schema->string()->description('Related vault note path.'),
+            'agent' => $schema->string()->enum(self::enumValues(AgentRole::class))->description('Which AI agent created it (omit when not created by a team agent).'),
         ];
     }
 }

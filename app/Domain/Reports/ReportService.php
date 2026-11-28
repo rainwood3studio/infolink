@@ -2,11 +2,13 @@
 
 namespace App\Domain\Reports;
 
+use App\Enums\AgentRole;
 use App\Enums\ReportType;
 use App\Enums\Source;
 use App\Models\Report;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use InvalidArgumentException;
 
 /**
  * The single write path for reports.
@@ -19,7 +21,7 @@ use Carbon\CarbonInterface;
 class ReportService
 {
     /**
-     * @param  array{type: ReportType|string, period_start: CarbonInterface|string, period_end?: CarbonInterface|string|null, title: string, body: string, metrics_snapshot?: array<string, mixed>|null, notify?: bool, vault_ref?: string|null, notes?: string|null}  $attributes
+     * @param  array{type: ReportType|string, period_start: CarbonInterface|string, period_end?: CarbonInterface|string|null, title: string, body: string, agent?: AgentRole|string|null, metrics_snapshot?: array<string, mixed>|null, notify?: bool, vault_ref?: string|null, notes?: string|null}  $attributes
      */
     public function save(array $attributes, Source $source = Source::Manual, ?string $externalKey = null): Report
     {
@@ -29,15 +31,23 @@ class ReportService
             ? CarbonImmutable::parse($attributes['period_end'])->startOfDay()
             : $this->defaultPeriodEnd($type, $periodStart);
 
+        $agent = $attributes['agent'] ?? null;
+        $agent = is_string($agent) && $agent !== '' ? AgentRole::from($agent) : ($agent instanceof AgentRole ? $agent : null);
+
+        if ($type === ReportType::AgentBrief && $agent === null) {
+            throw new InvalidArgumentException('An agent_brief needs an agent.');
+        }
+
         $attributes = [
             ...$attributes,
+            'agent' => $agent,
             'type' => $type,
             'period_start' => $periodStart,
             'period_end' => $periodEnd,
         ];
 
         if ($type !== ReportType::Adhoc) {
-            $externalKey = self::periodKey($type, $periodStart);
+            $externalKey = self::periodKey($type, $periodStart, $agent);
         }
 
         if (blank($externalKey)) {
@@ -50,8 +60,12 @@ class ReportService
     /**
      * The idempotency key of a periodic report.
      */
-    public static function periodKey(ReportType $type, CarbonInterface $periodStart): string
+    public static function periodKey(ReportType $type, CarbonInterface $periodStart, ?AgentRole $agent = null): string
     {
+        if ($type === ReportType::AgentBrief) {
+            return $type->value.':'.$agent?->value.':'.$periodStart->toDateString();
+        }
+
         return $type->value.':'.$periodStart->toDateString();
     }
 
@@ -60,8 +74,8 @@ class ReportService
         $date = $date->startOfDay();
 
         return match ($type) {
-            ReportType::WeeklyRedmine, ReportType::WeeklyCompany => $date->startOfWeek(CarbonInterface::MONDAY),
-            ReportType::MonthlyFinance => $date->startOfMonth(),
+            ReportType::WeeklyRedmine, ReportType::WeeklyCompany, ReportType::AgentBrief => $date->startOfWeek(CarbonInterface::MONDAY),
+            ReportType::MonthlyFinance, ReportType::BoardMonthly => $date->startOfMonth(),
             ReportType::DailyBrief, ReportType::DevReview, ReportType::Advisor, ReportType::Adhoc => $date,
         };
     }
@@ -70,8 +84,8 @@ class ReportService
     {
         return match ($type) {
             ReportType::DailyBrief, ReportType::DevReview, ReportType::Advisor => $periodStart,
-            ReportType::WeeklyRedmine, ReportType::WeeklyCompany => $periodStart->addDays(6),
-            ReportType::MonthlyFinance => $periodStart->endOfMonth()->startOfDay(),
+            ReportType::WeeklyRedmine, ReportType::WeeklyCompany, ReportType::AgentBrief => $periodStart->addDays(6),
+            ReportType::MonthlyFinance, ReportType::BoardMonthly => $periodStart->endOfMonth()->startOfDay(),
             ReportType::Adhoc => null,
         };
     }
