@@ -55,12 +55,12 @@ enum AgentRole: string implements HasColor, HasLabel
     public function hex(): string
     {
         return match ($this) {
-            self::Chairman => '#7c3aed',
-            self::Ceo => '#2563eb',
-            self::Cfo => '#059669',
-            self::Coo => '#d97706',
-            self::Cto => '#0891b2',
-            self::Cso => '#e11d48',
+            self::Chairman => '#334155',
+            self::Ceo => '#1e3a8a',
+            self::Cfo => '#047857',
+            self::Coo => '#b45309',
+            self::Cto => '#0f766e',
+            self::Cso => '#be185d',
         };
     }
 

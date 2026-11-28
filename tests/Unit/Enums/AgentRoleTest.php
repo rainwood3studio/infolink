@@ -11,3 +11,9 @@ it('names the six V2 agents', function () {
     expect(AgentRole::Cfo->initial())->toBe('金');
     expect(AgentRole::Cfo->tools())->toContain('list_receivables');
 });
+
+it('gives each agent its badge colour', function () {
+    expect(array_map(fn ($a) => $a->hex(), AgentRole::cases()))->toBe([
+        '#334155', '#1e3a8a', '#047857', '#b45309', '#0f766e', '#be185d',
+    ]);
+});
