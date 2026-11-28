@@ -34,7 +34,7 @@ class WeeklyCompanyReview extends InfolinkPrompt
 
         ## 步驟
 
-        1. **先讀分報告**：`list_reports`（`type: agent_brief`、`from: {$start}`）列出本週各主管（財務長金算、營運長如期、技術長鐵衛、業務長拓客）的分報告；它只回摘要，所以每一份都要再 `get_report`（`id`）讀完整內容與 `metrics_snapshot.brief`。有分報告就以它們為主、引用時標註主管名字；缺哪位就自己補看該面向（金算＝步驟 5 財務、如期＝步驟 4 交付、鐵衛＝步驟 2 資料新鮮度與步驟 7 團隊、拓客＝步驟 6 業務）；一份都沒有就照下面原本的步驟全部自己看。`decisions` 合併各分報告 `metrics_snapshot.brief.decisions`，每項要自己寫一句 `counterpoint`（反面考量）；沒有任何決策時 `decisions` 為空陣列。
+        1. **先讀分報告**：`list_reports`（`type: agent_brief`、`from: {$start}`、`to: {$start}`）列出本週各主管（財務長金算、營運長如期、技術長鐵衛、業務長拓客）的分報告；它只回摘要，所以每一份都要再 `get_report`（`id`）讀完整內容與 `metrics_snapshot.brief`。有分報告就以它們為主、引用時標註主管名字；缺哪位就自己補看該面向（金算＝步驟 5 財務、如期＝步驟 4 交付、鐵衛＝步驟 2 資料新鮮度與步驟 7 團隊、拓客＝步驟 6 業務）；一份都沒有就照下面原本的步驟全部自己看。`decisions` 合併各分報告 `metrics_snapshot.brief.decisions`，每項要自己寫一句 `counterpoint`（反面考量）；沒有任何決策時 `decisions` 為空陣列。
         2. `get_briefing`：取得現況與資料新鮮度。
         3. **前一週基準**：`get_report`（`type: weekly_company`、`period_start: {$previous}`）。沒有就註明「無上週報告可比較」。
         4. **交付**：`get_report`（`type: weekly_redmine`、`period_start: {$start}`）若已存在就引用；否則 `redmine_summary`，加上 `closing_projects`（各結案專案的未結分佈、推估結案日 vs 目標日）與 `acceptance_queue`（驗收隊列、每週驗收 vs 送驗、清空週數），再用 `query_metrics`（`from: {$start}`、`to: {$end}`）看 `delivery.*` 趨勢。重點：驗證中堆積（文豪 vs 他人）、停滯、逾期、未指派、流入 vs 流出。記住已關閉數＝文豪的驗收量，不是產出。
@@ -44,8 +44,8 @@ class WeeklyCompanyReview extends InfolinkPrompt
         8. **待辦清理**：`list_action_items`（未完成的全部）。**逾期超過 7 天**（`days_overdue` > 7）的待辦要**逐筆點名**（標題、負責人、逾期天數），每筆給一個建議，四選一：**做**（本週，寫哪一天）／**延**（新日期）／**交辦**（給誰）／**放棄**。理由一句話。不要自己改這些待辦的狀態，由 Kenneth 決定；沒有逾期超過 7 天的就寫「沒有逾期超過 7 天的待辦」。
         9. **寫回**：
            - 本週數字中 app 沒有自動計算的 → `record_metrics`（`period_start: {$start}`）。
-           - 風險 → `raise_insight`；已解決的 → `resolve_insight`；要動手的 → `create_action_item`（先照寫回規則查重、看待辦是否已堆積）。
-        10. `save_report`：`type: weekly_company`、`agent: ceo`、`period_start: {$start}`、`period_end: {$end}`、`notify: true`。`body` 分兩段，中間用單獨一行 `---` 隔開（見下方「報告格式」）。`metrics_snapshot` 放引用的指標值，並多一個 `ceo` 鍵（其他指標維持同一層）：`{"ceo": {"headline": "一句話 60 字內", "done": [{"text": "…", "agent": "coo"}], "plan": [{"text": "…", "agent": "cfo"}], "decisions": [{"title": "…", "by": "cfo", "why": "…", "counterpoint": "反面考量", "recommend": "…"}], "risks": ["…"]}}`；`vault_ref` 填 vault 筆記路徑。
+           - 風險 → `raise_insight`；已解決的 → `resolve_insight`；要動手的 → `create_action_item`（先照寫回規則查重、看待辦是否已堆積）。`raise_insight`／`create_action_item` 一律帶 `agent: ceo`。
+        10. `save_report`：`type: weekly_company`、`agent: ceo`、`period_start: {$start}`、`period_end: {$end}`、`notify: true`。`body` 分兩段，中間用單獨一行 `---` 隔開（見下方「報告格式」）。`metrics_snapshot` 放引用的指標值，並多一個 `ceo` 鍵（其他指標維持同一層）：`{"ceo": {"status": "red|yellow|green", "headline": "一句話 60 字內", "done": [{"text": "…", "agent": "coo"}], "plan": [{"text": "…", "agent": "cfo"}], "decisions": [{"title": "…", "by": "cfo", "why": "…", "counterpoint": "反面考量", "recommend": "…"}], "risks": ["…"]}}`；`status` 是你對整間公司本週的整體判斷，必須剛好是 `red`、`yellow`、`green` 三者之一（`red`：本週就要處理，否則會直接影響現金、結案或對客戶的承諾；`yellow`：有風險或趨勢在惡化，兩週內要有動作；`green`：正常）。`vault_ref` 填 vault 筆記路徑。
         11. 照原本習慣在 vault 寫一份週報筆記（若只允許讀檔，就在回覆中附上完整 Markdown 與建議路徑），兩邊互相連結。
 
         ## 報告格式

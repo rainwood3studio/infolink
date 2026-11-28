@@ -8,6 +8,7 @@ use App\Filament\Pages\AgentTeam as AgentTeamPage;
 use App\Filament\Resources\Reports\ReportResource;
 use App\Models\Report;
 use Filament\Pages\Page;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 
 /**
@@ -24,6 +25,7 @@ class AgentProfile extends Page
 
     protected string $view = 'filament.pages.agent-team.profile';
 
+    #[Locked]
     #[Url]
     public string $agent = 'cfo';
 
@@ -64,7 +66,7 @@ class AgentProfile extends Page
             'latest' => $latest,
             'latestUrl' => $latest ? ReportResource::getUrl('view', ['record' => $latest]) : null,
             'latestLabel' => $latest ? $this->label($latest, $monthly) : null,
-            'history' => $team->history($role)->skip(1)->map(fn (Report $r): array => [
+            'history' => $team->history($role)->reject(fn (Report $r): bool => $latest !== null && $r->is($latest))->map(fn (Report $r): array => [
                 'label' => $this->label($r, $monthly),
                 'date' => $r->period_start->format('Y-m-d'),
                 'status' => $team->snapshot($role, $r)['status'],

@@ -75,10 +75,10 @@ class BoardMonthlyReview extends InfolinkPrompt
           - `body`：上面的 Markdown
           - `metrics_snapshot`：
           ```json
-          {"board": {"headline": "一句話", "questions": ["給 CEO 的尖銳問題，剛好 3 個"],
+          {"board": {"status": "red|yellow|green", "headline": "一句話", "questions": ["給 CEO 的尖銳問題，剛好 3 個"],
                      "goals": ["下個月要達成的事"], "previous_followup": "上個月問題的回應情況"}}
           ```
-          `questions` 剛好 3 個。同一個月重跑會覆蓋同一份。
+          `status` 是你對公司本月的整體判斷，必須剛好是 `red`、`yellow`、`green` 三者之一（`red`：本月就要處理，否則會直接影響現金、結案或對客戶的承諾；`yellow`：有風險或趨勢在惡化，兩個月內要有動作；`green`：正常）。`questions` 剛好 3 個。同一個月重跑會覆蓋同一份。
         - **不要刪資料**。最後在對話中回覆報告的第一行。
         MARKDOWN);
     }

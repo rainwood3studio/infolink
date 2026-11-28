@@ -185,3 +185,9 @@ test('weekly-company-review is written by CEO 啟航 from the agent briefs', fun
         ->assertOk()
         ->assertSee(['啟航', 'type: agent_brief', 'get_report', '一份都沒有就照下面原本的步驟', 'agent: ceo', '"ceo"', 'counterpoint']);
 });
+
+test('weekly-company-review asks for an overall ceo status, bounds the brief lookup and tags writes with agent: ceo', function () {
+    InfolinkServer::actingAs(mcpUser())
+        ->prompt(WeeklyCompanyReview::class)
+        ->assertSee(['"status": "red|yellow|green"', '必須剛好是 `red`、`yellow`、`green` 三者之一', 'type: agent_brief', 'from: 2026-09-21', 'to: 2026-09-21', '`raise_insight`／`create_action_item` 一律帶 `agent: ceo`']);
+});

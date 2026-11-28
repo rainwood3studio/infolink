@@ -16,6 +16,11 @@ it('briefs each agent in its own voice and tools', function (string $agent, stri
     ['cso', '拓客', 'list_deals'],
 ]);
 
+it('looks up the previous brief strictly before this week', function () {
+    InfolinkServer::actingAs(mcpUser())->prompt(AgentWeeklyBrief::class, ['agent' => 'cfo'])
+        ->assertSee(['to: 2026-11-22', 'limit: 1']);
+});
+
 it('normalises the week argument to that week\'s Monday', function () {
     InfolinkServer::actingAs(mcpUser())->prompt(AgentWeeklyBrief::class, ['agent' => 'cfo', 'week' => '2026-12-02'])
         ->assertSee('period_start: 2026-11-30');

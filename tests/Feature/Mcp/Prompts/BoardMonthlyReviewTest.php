@@ -28,3 +28,8 @@ it('stays read-only even at L1', function () {
     InfolinkServer::actingAs(mcpUser())->prompt(BoardMonthlyReview::class)
         ->assertSee('不要 `raise_insight`');
 });
+
+it('asks for an overall board status', function () {
+    InfolinkServer::actingAs(mcpUser())->prompt(BoardMonthlyReview::class)
+        ->assertSee(['"status": "red|yellow|green"', '必須剛好是 `red`、`yellow`、`green` 三者之一']);
+});

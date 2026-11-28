@@ -3,6 +3,7 @@
 namespace App\Mcp\Prompts;
 
 use App\Enums\AgentRole;
+use Carbon\CarbonImmutable;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -26,6 +27,7 @@ class AgentWeeklyBrief extends InfolinkPrompt
 
         $role = AgentRole::from($validated['agent']);
         $monday = $this->parseDate($validated['week'] ?? null, today()->toImmutable())->startOfWeek()->toDateString();
+        $prevSunday = CarbonImmutable::parse($monday)->subDay()->toDateString();
         $tools = collect($role->tools())->map(fn (string $tool): string => "`{$tool}`")->implode('、');
         $permission = $this->permissionSection($role);
         $caveats = $this->domainCaveats();
@@ -41,7 +43,7 @@ class AgentWeeklyBrief extends InfolinkPrompt
 
         1. `get_briefing`：全貌與資料新鮮度。資料過期先記下來，並在引用該資料處註明「數字只到 X 日」。
         2. **必須實際呼叫**下列每個工具，不要只靠 `get_briefing`：{$tools}。
-        3. `list_reports`（`type: agent_brief`、`agent: {$role->value}`，最近 1 份）＋ `get_report` 讀上週那份：指出跟上週比變好或變壞的地方、上週的建議有沒有被執行。沒有上週的就略過。
+        3. `list_reports`（`type: agent_brief`、`agent: {$role->value}`、`to: {$prevSunday}`、`limit: 1`；只找上週或更早的，不要抓到本週這份）＋ `get_report` 讀上週那份：指出跟上週比變好或變壞的地方、上週的建議有沒有被執行。沒有上週的就略過。
         4. 判斷燈號與最該做的事。數字一律引用工具回傳值，不要自己估算；工具沒給的就說「沒有資料」。
 
         ## 報告格式（Markdown，繁體中文）

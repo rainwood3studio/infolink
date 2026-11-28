@@ -64,7 +64,12 @@ class AgentTeam
      */
     public function history(AgentRole $agent, int $limit = 8): Collection
     {
-        return $this->reportQuery($agent)->latest('period_start')->latest('id')->limit($limit)->get();
+        $reports = $this->reportQuery($agent)->latest('period_start')->latest('id')->limit($agent === AgentRole::Ceo ? $limit * 4 : $limit)->get();
+
+        // Legacy pre-V2 weekly_company reports have no `ceo` snapshot and are not 啟航's.
+        return $agent === AgentRole::Ceo
+            ? $reports->filter(fn (Report $r): bool => is_array($r->metrics_snapshot['ceo'] ?? null))->take($limit)->values()
+            : $reports;
     }
 
     /**

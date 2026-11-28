@@ -36,3 +36,19 @@ it('renders agents without reports or with malformed snapshots', function () {
 it('404s for an unknown agent', function () {
     $this->get(AgentProfile::getUrl(['agent' => 'cmo']))->assertNotFound();
 });
+
+it('uses the newest weekly_company with a ceo snapshot as the CEO latest without listing it twice', function () {
+    Report::factory()->create(['type' => ReportType::WeeklyCompany, 'agent' => 'ceo', 'period_start' => '2026-11-09',
+        'metrics_snapshot' => ['ceo' => ['status' => 'green', 'headline' => '更早的啟航']]]);
+    Report::factory()->create(['type' => ReportType::WeeklyCompany, 'agent' => 'ceo', 'period_start' => '2026-11-16',
+        'metrics_snapshot' => ['ceo' => ['status' => 'yellow', 'headline' => '較新的啟航']]]);
+    Report::factory()->create(['type' => ReportType::WeeklyCompany, 'agent' => null, 'period_start' => '2026-11-23',
+        'metrics_snapshot' => ['cash' => 1]]);
+
+    $component = Livewire::withQueryParams(['agent' => 'ceo'])->test(AgentProfile::class)->assertOk();
+    expect($component->viewData('latest')->period_start->toDateString())->toBe('2026-11-16');
+    $history = $component->viewData('history');
+    expect($history)->toHaveCount(1)
+        ->and($history[0]['date'])->toBe('2026-11-09')
+        ->and($history[0]['headline'])->toBe('更早的啟航');
+});
