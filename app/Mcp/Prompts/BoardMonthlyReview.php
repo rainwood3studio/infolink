@@ -30,6 +30,8 @@ class BoardMonthlyReview extends InfolinkPrompt
         $label = $month->format('Y-m');
         $start = $month->toDateString();
         $end = $month->endOfMonth()->toDateString();
+        $beforeStart = $month->subDay()->toDateString();
+        $trendStart = $month->subMonthsNoOverflow(3)->toDateString();
         $previousMonth = $month->subMonthNoOverflow()->format('Y-m');
 
         return Response::text(<<<MARKDOWN
@@ -42,10 +44,10 @@ class BoardMonthlyReview extends InfolinkPrompt
         ## 步驟
 
         1. `get_briefing`：全貌與資料新鮮度。資料過期的地方，引用時註明「數字只到 X 日」。
-        2. `list_reports`（`type: weekly_company`、`from: {$start}`、`to: {$end}`）＋逐份 `get_report`：{$label} 所有 CEO 週報，看每週的結論、燈號與建議有沒有被執行。
+        2. `list_reports`（`type: weekly_company`、`from: {$start}`、`to: {$end}`、`limit: 10`）＋逐份 `get_report`：{$label} 所有 CEO 週報，看每週的結論、燈號與建議有沒有被執行。
         3. `list_reports`（`type: monthly_finance`、`from: {$start}`、`to: {$end}`）＋ `get_report`：該月月結的收支、收款與推估準確度。
-        4. `list_reports`（`type: board_monthly`、`agent: chairman`，最近 1 份，{$previousMonth} 或更早）＋ `get_report`：上一份董事長報告。看你上個月問的問題與設的目標，CEO 後來怎麼回應、有沒有做到。沒有就略過。
-        5. `query_metrics`（`from: {$start}`、`to: {$end}`，需要時往前抓 3 個月）看月度趨勢：現金、應收、營收、交付。數字一律引用工具回傳值，不要自己估算；工具沒給的就說「沒有資料」。
+        4. `list_reports`（`type: board_monthly`、`agent: chairman`、`to: {$beforeStart}`、`limit: 1`；只找 {$previousMonth} 或更早的，不要抓到本次這份）＋ `get_report`：上一份董事長報告。看你上個月問的問題與設的目標，CEO 後來怎麼回應、有沒有做到。沒有就略過。
+        5. 先 `list_metric_definitions` 確認 key 與說明，再 `query_metrics`（`keys` 必填，例如 `cash.balance`、`cash.month_end_balance`、`cash.runway_months`、`ar.outstanding_taxed`、`ar.overdue_taxed`、`revenue.received`、`company.net_cashflow_ytd`、`delivery.open`、`delivery.overdue`、`delivery.net_flow`；`from: {$trendStart}`、`to: {$end}`，即從三個月前的 1 日抓到月底）看月度趨勢。數字一律引用工具回傳值，不要自己估算；工具沒給的就說「沒有資料」。
 
         ## 報告格式（Markdown，繁體中文）
 

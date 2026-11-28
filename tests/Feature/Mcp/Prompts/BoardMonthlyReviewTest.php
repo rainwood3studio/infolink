@@ -8,7 +8,7 @@ beforeEach(fn () => $this->travelTo('2026-12-02 09:30:00'));
 it('reviews last month as chairman 鎮遠', function () {
     InfolinkServer::actingAs(mcpUser())->prompt(BoardMonthlyReview::class)
         ->assertOk()
-        ->assertSee(['鎮遠', 'type: weekly_company', 'type: monthly_finance', 'type: board_monthly', 'agent: chairman', 'period_start: 2026-11-01', '"questions"', '剛好 3 個'])
+        ->assertSee(['鎮遠', 'type: weekly_company', 'type: monthly_finance', 'type: board_monthly', 'agent: chairman', 'period_start: 2026-11-01', '"questions"', '剛好 3 個', 'to: 2026-10-31', 'limit: 1', 'limit: 10', 'from: 2026-08-01', 'keys', 'list_metric_definitions'])
         ->assertSee('不要 `raise_insight`');
 });
 
