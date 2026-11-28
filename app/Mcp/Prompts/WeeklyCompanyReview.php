@@ -34,7 +34,7 @@ class WeeklyCompanyReview extends InfolinkPrompt
 
         ## 步驟
 
-        1. **先讀分報告**：`list_reports`（`type: agent_brief`、`from: {$start}`）讀本週各主管（財務長金算、營運長如期、技術長鐵衛、業務長拓客）的分報告。有分報告就以它們為主、引用時標註主管名字；缺哪位就自己補看該面向；一份都沒有就照下面原本的步驟全部自己看。`decisions` 合併各分報告的 `decisions`，每項要自己寫一句 `counterpoint`（反面考量）。
+        1. **先讀分報告**：`list_reports`（`type: agent_brief`、`from: {$start}`）列出本週各主管（財務長金算、營運長如期、技術長鐵衛、業務長拓客）的分報告；它只回摘要，所以每一份都要再 `get_report`（`id`）讀完整內容與 `metrics_snapshot.brief`。有分報告就以它們為主、引用時標註主管名字；缺哪位就自己補看該面向（金算＝步驟 5 財務、如期＝步驟 4 交付、鐵衛＝步驟 2 資料新鮮度與步驟 7 團隊、拓客＝步驟 6 業務）；一份都沒有就照下面原本的步驟全部自己看。`decisions` 合併各分報告 `metrics_snapshot.brief.decisions`，每項要自己寫一句 `counterpoint`（反面考量）；沒有任何決策時 `decisions` 為空陣列。
         2. `get_briefing`：取得現況與資料新鮮度。
         3. **前一週基準**：`get_report`（`type: weekly_company`、`period_start: {$previous}`）。沒有就註明「無上週報告可比較」。
         4. **交付**：`get_report`（`type: weekly_redmine`、`period_start: {$start}`）若已存在就引用；否則 `redmine_summary`，加上 `closing_projects`（各結案專案的未結分佈、推估結案日 vs 目標日）與 `acceptance_queue`（驗收隊列、每週驗收 vs 送驗、清空週數），再用 `query_metrics`（`from: {$start}`、`to: {$end}`）看 `delivery.*` 趨勢。重點：驗證中堆積（文豪 vs 他人）、停滯、逾期、未指派、流入 vs 流出。記住已關閉數＝文豪的驗收量，不是產出。

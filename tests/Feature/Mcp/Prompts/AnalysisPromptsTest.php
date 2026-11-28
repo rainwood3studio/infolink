@@ -183,5 +183,5 @@ test('weekly-company-review starts with a one-pager that fits a phone and covers
 test('weekly-company-review is written by CEO 啟航 from the agent briefs', function () {
     InfolinkServer::actingAs(mcpUser())->prompt(WeeklyCompanyReview::class)
         ->assertOk()
-        ->assertSee(['啟航', 'type: agent_brief', '一份都沒有就照下面原本的步驟', 'agent: ceo', '"ceo"', 'counterpoint']);
+        ->assertSee(['啟航', 'type: agent_brief', 'get_report', '一份都沒有就照下面原本的步驟', 'agent: ceo', '"ceo"', 'counterpoint']);
 });
